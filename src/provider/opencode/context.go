@@ -16,15 +16,15 @@ const imageTokens = 1600
 // messages; the system prompt, tool schemas and instruction files (AGENTS.md)
 // are the inferred rest of the call's context.
 func firstCallContext(pool *sql.DB, mid string) (*provider.ContextResp, error) {
-	var sessionID string
-	err := pool.QueryRow("SELECT session_id FROM message WHERE id = ?", mid).Scan(&sessionID)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
+	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	calls, err := sessionCalls(pool, sessionID)
+	m, ok, err := st.message(mid)
+	if err != nil || !ok {
+		return nil, err
+	}
+	calls, err := storeCalls(st, m.sid)
 	if err != nil {
 		return nil, err
 	}
@@ -32,30 +32,34 @@ func firstCallContext(pool *sql.DB, mid string) (*provider.ContextResp, error) {
 		return nil, nil
 	}
 	first := calls[0]
-	rows, err := pool.Query(
-		`SELECT m.data, p.data FROM part p
-		 JOIN message m ON m.id = p.message_id
-		 WHERE p.session_id = ? AND (m.time_created < ? OR (m.time_created = ? AND m.id < ?))
-		 ORDER BY m.time_created, m.id, p.id`,
-		sessionID, first.Time, first.Time, mid)
+	msgs, err := st.messages(m.sid, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var items []provider.ContextItem
-	for rows.Next() {
-		var mdata, pdata string
-		if err := rows.Scan(&mdata, &pdata); err != nil {
-			return nil, err
+	before := map[string]bool{} // the messages sent before the first call
+	for _, x := range msgs {
+		if x.id == mid {
+			break
 		}
-		md, pd := decodeData(mdata), decodeData(pdata)
-		if md == nil || pd == nil || md["role"] != "user" {
+		before[x.id] = true
+	}
+	parts, err := st.parts(m.sid)
+	if err != nil {
+		return nil, err
+	}
+	var items []provider.ContextItem
+	for _, p := range parts {
+		pd := p.d
+		if pd == nil || p.role != "user" || !before[p.mid] {
 			continue
 		}
 		switch pd["type"] {
 		case "text":
 			if t, ok := realUserText(pd); ok {
 				items = append(items, provider.TextItem("user", "", t))
+			} else if name, _ := pd["skill"].(string); name != "" {
+				// v2: a skill attached to the prompt carries its full text
+				items = append(items, provider.TextItem("skills", name, pd["text"].(string)))
 			} else if s, _ := pd["text"].(string); strings.TrimSpace(s) != "" && pd["ignored"] != true {
 				items = append(items, provider.TextItem("reminders", "", s))
 			}
@@ -66,9 +70,6 @@ func firstCallContext(pool *sql.DB, mid string) (*provider.ContextResp, error) {
 				items = append(items, provider.ContextItem{Kind: "files", Label: name, Tokens: imageTokens, Est: provider.EstText})
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return &provider.ContextResp{Mid: mid, Ctx: first.Ctx, Items: provider.FitContext(first.Ctx, items)}, nil
 }

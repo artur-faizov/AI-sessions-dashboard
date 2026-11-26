@@ -41,7 +41,8 @@ func roDSN(path string) string {
 	return "file:" + quotePath(path) + "?mode=ro"
 }
 
-// validateDB reports whether path exists, opens read-only, and has the session table.
+// validateDB reports whether path exists, opens read-only, and has a session
+// table: session (opencode 1.x) or session_v2 (opencode 2.x).
 func validateDB(path string) (bool, string) {
 	if path == "" {
 		return false, "empty path"
@@ -57,12 +58,11 @@ func validateDB(path string) (bool, string) {
 	if err := pool.Ping(); err != nil {
 		return false, err.Error()
 	}
-	rows, err := pool.Query("SELECT name FROM sqlite_master WHERE type='table' AND name='session' LIMIT 1")
+	v1, v2, err := tableNames(pool)
 	if err != nil {
 		return false, err.Error()
 	}
-	defer rows.Close()
-	if !rows.Next() {
+	if !v1 && !v2 {
 		return false, "no session table"
 	}
 	return true, ""

@@ -63,7 +63,7 @@ icon for prices, alert sounds and data sources.
 | --- | --- |
 | Claude Code | `~/.claude/projects` |
 | Codex (CLI, IDE, desktop) | `~/.codex` (`CODEX_HOME`) |
-| OpenCode | `opencode.db` (auto-detected, or `--db <path>`) |
+| OpenCode (1.x and 2.x) | `opencode.db` (auto-detected, or `--db <path>`) |
 | GitHub Copilot CLI | `~/.copilot` (`COPILOT_HOME`) |
 
 Options: `PORT=9000` sets the port, `--provider claude,codex` shows only the named agents.

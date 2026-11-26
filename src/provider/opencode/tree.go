@@ -55,57 +55,31 @@ func sub(m map[string]any, key string) map[string]any {
 
 // sessionMaxContexts computes per-session max context size (fresh input + cache
 // read + write) across that session's own AI calls, for non-archived sessions.
-func sessionMaxContexts(pool *sql.DB) (map[string]int64, error) {
+func sessionMaxContexts(st *store) (map[string]int64, error) {
 	out := map[string]int64{}
-	rows, err := pool.Query(
-		`SELECT m.session_id AS sid, m.data FROM message m
-		 JOIN session s ON s.id = m.session_id
-		 WHERE s.time_archived IS NULL AND s.directory != ''
-		   AND m.data LIKE '%"role":"assistant"%'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var sid, data string
-		if err := rows.Scan(&sid, &data); err != nil {
-			return nil, err
-		}
-		d := decodeData(data)
-		if d == nil || d["role"] != "assistant" {
-			continue
-		}
+	err := st.eachAssistant(func(sid string, d map[string]any) {
 		t := sub(d, "tokens")
 		cache := sub(t, "cache")
 		ctx := num(t["input"]) + num(cache["read"]) + num(cache["write"])
 		if ctx > 0 && ctx > out[sid] {
 			out[sid] = ctx
 		}
-	}
-	return out, rows.Err()
+	})
+	return out, err
 }
 
 // sessionBeats returns the session's own AI calls (sent, finished) since sinceMs.
 // A call still in flight has no completion time yet and ends at 0; only the
 // last call of an active session can be in flight, other unfinished ones were
 // abandoned and are dropped.
-func sessionBeats(pool *sql.DB, sessionID string, sinceMs int64, active bool) ([]provider.Beat, error) {
-	rows, err := pool.Query(
-		`SELECT time_created, data FROM message
-		 WHERE session_id = ? AND time_created >= ? AND data LIKE '%"role":"assistant"%'`,
-		sessionID, sinceMs)
+func sessionBeats(st *store, sessionID string, sinceMs int64, active bool) ([]provider.Beat, error) {
+	msgs, err := st.messages(sessionID, sinceMs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var beats []provider.Beat
-	for rows.Next() {
-		var tc int64
-		var data string
-		if err := rows.Scan(&tc, &data); err != nil {
-			return nil, err
-		}
-		d := decodeData(data)
+	for _, m := range msgs {
+		d := m.d
 		if d == nil || d["role"] != "assistant" {
 			continue
 		}
@@ -114,11 +88,8 @@ func sessionBeats(pool *sql.DB, sessionID string, sinceMs int64, active bool) ([
 		end := num(sub(d, "time")["completed"])
 		if end == 0 || num(t["input"]) != 0 || num(t["output"]) != 0 || num(t["reasoning"]) != 0 ||
 			num(cache["read"]) != 0 || num(cache["write"]) != 0 {
-			beats = append(beats, provider.Beat{tc, end})
+			beats = append(beats, provider.Beat{m.created, end})
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	sort.Slice(beats, func(i, j int) bool { return beats[i][0] < beats[j][0] })
 	kept := beats[:0]
@@ -131,31 +102,25 @@ func sessionBeats(pool *sql.DB, sessionID string, sinceMs int64, active bool) ([
 }
 
 func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
-	maxctx, err := sessionMaxContexts(pool)
+	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := pool.Query(
-		`SELECT id, parent_id, title, agent, model, directory,
-		         tokens_input, tokens_output, tokens_reasoning,
-		         tokens_cache_read, tokens_cache_write,
-		         time_created, time_updated
-		 FROM session WHERE time_archived IS NULL AND directory != ''`)
+	maxctx, err := sessionMaxContexts(st)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	srows, err := st.sessions()
+	if err != nil {
+		return nil, err
+	}
 	nodes := map[string]*provider.SessionNode{}
-	for rows.Next() {
+	for _, r := range srows {
 		var (
-			id, dir                                   string
-			parent, title, agent, model               sql.NullString
-			in, out, reason, cr, cw, created, updated int64
+			id, dir                                   = r.id, r.dir
+			parent, title, agent, model               = r.parent, r.title, r.agent, r.model
+			in, out, reason, cr, cw, created, updated = r.in, r.out, r.reason, r.cr, r.cw, r.created, r.updated
 		)
-		if err := rows.Scan(&id, &parent, &title, &agent, &model, &dir,
-			&in, &out, &reason, &cr, &cw, &created, &updated); err != nil {
-			return nil, err
-		}
 		var modelV any
 		if model.Valid {
 			modelV = model.String
@@ -194,9 +159,6 @@ func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
 			n.Dur = 0
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
 
 	var roots []*provider.SessionNode
 	for _, n := range nodes {
@@ -210,7 +172,7 @@ func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
 	}
 
 	for _, n := range nodes {
-		calls, err := sessionCalls(pool, n.ID)
+		calls, err := storeCalls(st, n.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -224,14 +186,14 @@ func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
 			if children == nil {
 				children = provider.ProcChildren("opencode")
 			}
-			state, err := sessionState(pool, n.ID, nowMS, children[n.Dir])
+			state, err := storeState(st, n.ID, nowMS, children[n.Dir])
 			if err != nil {
 				return nil, err
 			}
 			n.State = state
 		}
 		if n.Active || nowMS-n.Updated < provider.BeatWindowMS {
-			beats, err := sessionBeats(pool, n.ID, nowMS-provider.BeatWindowMS, n.Active)
+			beats, err := sessionBeats(st, n.ID, nowMS-provider.BeatWindowMS, n.Active)
 			if err != nil {
 				return nil, err
 			}

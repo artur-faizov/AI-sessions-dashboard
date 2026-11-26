@@ -25,6 +25,10 @@ The dashboard auto-detects the DB — in priority order: `--db` flag → `DB_PAT
 `~/.local/share/opencode/opencode.db` (Linux) → `~/Library/Application Support/opencode/opencode.db`
 (macOS) → `%APPDATA%`/`%LOCALAPPDATA%\opencode\opencode.db` (Windows).
 
+Both database layouts are read: opencode 1.x (`session`, `message`, `part` tables)
+and opencode 2.x (`session_v2`, `session_message`, `session_part`). If a database
+has both, the 2.x tables are used once they hold a session.
+
 If it can't be found, the dashboard **still opens** (sessions of the other providers
 still show) and its row under Settings (gear icon) → *data sources* says "not found":
 click *edit* and enter the path to your `opencode.db` (a directory means the
@@ -212,7 +216,7 @@ How the state is read, without any hooks or plugins:
   `AskUserQuestion` / `ExitPlanMode` in the transcript tells a question from a
   permission prompt. This file is Claude Code internals and may change between versions
 - **opencode** does not store pending permission prompts, so they are inferred:
-  a running `bash` tool with no child process started since it began, or a fast
+  a running `bash` (2.x: `shell`) tool with no child process started since it began, or a fast
   tool (`edit`, `write`, `read`, …) still running after 3 s. A pending `question`
   tool and finished turns come straight from the database
 

@@ -26,23 +26,20 @@ func realUserText(d map[string]any) (string, bool) {
 // sessionPrompt collects the session's first real user text parts, in message
 // order, stopping once the collected texts exceed 20000 characters.
 func sessionPrompt(pool *sql.DB, sessionID string) ([]string, error) {
-	rows, err := pool.Query(
-		`SELECT p.data FROM part p
-		 JOIN message m ON m.id = p.message_id
-		 WHERE p.session_id = ? AND m.data LIKE '%"role":"user"%'
-		 ORDER BY m.time_created, p.id`, sessionID)
+	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	parts, err := st.parts(sessionID)
+	if err != nil {
+		return nil, err
+	}
 	texts := []string{}
-	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
-			return nil, err
+	for _, p := range parts {
+		if p.role != "user" {
+			continue
 		}
-		d := decodeData(data)
-		if t, ok := realUserText(d); ok {
+		if t, ok := realUserText(p.d); ok {
 			texts = append(texts, t)
 			total := 0
 			for _, x := range texts {
@@ -52,9 +49,6 @@ func sessionPrompt(pool *sql.DB, sessionID string) ([]string, error) {
 				break
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return texts, nil
 }
@@ -71,30 +65,22 @@ type msgParts struct {
 // tool parts on assistant messages (question). It also collects the assistant
 // messages that put a question tool to the human (in any status) and the
 // assistant text parts, in part order.
-func humanTriggers(pool *sql.DB, sessionID string) (*msgParts, error) {
-	rows, err := pool.Query(
-		`SELECT p.message_id AS mid, m.data AS mdata, p.data AS pdata FROM part p
-		 JOIN message m ON m.id = p.message_id
-		 WHERE p.session_id = ? ORDER BY p.id`, sessionID)
+func humanTriggers(st *store, sessionID string) (*msgParts, error) {
+	parts, err := st.parts(sessionID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	asks := map[string]bool{}
 	texts := map[string][]string{}
 	textMsgs := map[string]bool{}
 	fileMsgs := map[string]bool{}
 	questionMsgs := map[string]bool{}
-	for rows.Next() {
-		var mid, mdata, pdata string
-		if err := rows.Scan(&mid, &mdata, &pdata); err != nil {
-			return nil, err
-		}
-		md, pd := decodeData(mdata), decodeData(pdata)
-		if md == nil || pd == nil {
+	for _, p := range parts {
+		mid, pd := p.mid, p.d
+		if pd == nil {
 			continue
 		}
-		switch md["role"] {
+		switch p.role {
 		case "user":
 			if _, ok := realUserText(pd); ok {
 				textMsgs[mid] = true
@@ -114,9 +100,6 @@ func humanTriggers(pool *sql.DB, sessionID string) (*msgParts, error) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
 	out := map[string]provider.Trig{}
 	for mid := range textMsgs {
 		out[mid] = provider.TrigText
@@ -132,38 +115,26 @@ func humanTriggers(pool *sql.DB, sessionID string) (*msgParts, error) {
 	return &msgParts{human: out, asks: asks, texts: texts}, nil
 }
 
-type msgRow struct {
-	id      string
-	created int64
-	data    string
-}
-
 // sessionCalls returns one record per assistant message that recorded token usage.
 func sessionCalls(pool *sql.DB, sessionID string) ([]provider.CallRec, error) {
-	rows, err := pool.Query(
-		`SELECT id, time_created, data FROM message
-		 WHERE session_id = ? ORDER BY time_created, id`, sessionID)
+	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var msgs []msgRow
-	for rows.Next() {
-		var m msgRow
-		if err := rows.Scan(&m.id, &m.created, &m.data); err != nil {
-			return nil, err
-		}
-		msgs = append(msgs, m)
-	}
-	if err := rows.Err(); err != nil {
+	return storeCalls(st, sessionID)
+}
+
+func storeCalls(st *store, sessionID string) ([]provider.CallRec, error) {
+	msgs, err := st.messages(sessionID, 0)
+	if err != nil {
 		return nil, err
 	}
-	mp, err := humanTriggers(pool, sessionID)
+	mp, err := humanTriggers(st, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	calls := []provider.CallRec{}
-	var prev *msgRow
+	var prev *msg
 	// A call also asks when it ends the turn (a human message or the session
 	// end follows) with a question in its text.
 	last := -1
@@ -174,7 +145,10 @@ func sessionCalls(pool *sql.DB, sessionID string) ([]provider.CallRec, error) {
 		}
 	}
 	for _, m := range msgs {
-		d := decodeData(m.data)
+		d := m.d
+		if r := m.role(); d != nil && r != "user" && r != "assistant" {
+			continue // v2 bookkeeping: idle, compaction, model switches, ...
+		}
 		if d != nil && d["role"] == "user" {
 			if t := mp.human[m.id]; t == provider.TrigText || t == provider.TrigImage {
 				endTurn()
@@ -223,18 +197,17 @@ func sessionCalls(pool *sql.DB, sessionID string) ([]provider.CallRec, error) {
 // tool, whose span covers the child session's run). A tool still running
 // ends at nowMS.
 func sessionSegments(pool *sql.DB, sessionID string, nowMS int64) ([]provider.Seg, error) {
-	rows, err := pool.Query(`SELECT message_id, data FROM part WHERE session_id = ? AND data LIKE '%"type":"tool"%'`, sessionID)
+	store, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	parts, err := store.parts(sessionID)
+	if err != nil {
+		return nil, err
+	}
 	segs := []provider.Seg{}
-	for rows.Next() {
-		var mid, data string
-		if err := rows.Scan(&mid, &data); err != nil {
-			return nil, err
-		}
-		d := decodeData(data)
+	for _, p := range parts {
+		mid, d := p.mid, p.d
 		if d == nil || d["type"] != "tool" {
 			continue
 		}
@@ -252,10 +225,16 @@ func sessionSegments(pool *sql.DB, sessionID string, nowMS int64) ([]provider.Se
 		seg := provider.Seg{Kind: provider.SegTool, Start: start, End: end, Mid: mid, Name: tool, Err: st["status"] == "error",
 			Input: provider.ToolInput(st["input"]), Output: provider.ToolOutput(st["output"]), Run: run}
 		switch {
-		case tool == "task":
+		case tool == "task" || tool == "subagent": // v1 task, v2 subagent
 			seg.Kind = provider.SegSub
-			seg.Sub, _ = sub(st, "metadata")["sessionId"].(string)
-			if t, _ := sub(st, "input")["subagent_type"].(string); t != "" {
+			md, in := sub(st, "metadata"), sub(st, "input")
+			seg.Sub, _ = md["sessionId"].(string)
+			if seg.Sub == "" {
+				seg.Sub, _ = md["sessionID"].(string)
+			}
+			if t, _ := in["subagent_type"].(string); t != "" {
+				seg.Name = t
+			} else if t, _ := in["agent"].(string); t != "" {
 				seg.Name = t
 			}
 		case provider.IsAskTool(tool):
@@ -263,24 +242,18 @@ func sessionSegments(pool *sql.DB, sessionID string, nowMS int64) ([]provider.Se
 		}
 		segs = append(segs, seg)
 	}
-	return segs, rows.Err()
+	return segs, nil
 }
 
 // callReply collects what an assistant message showed the human: its text
 // parts and its question tool parts, or nil when there are none.
-func callReply(pool *sql.DB, messageID string) ([]any, error) {
-	rows, err := pool.Query("SELECT data FROM part WHERE message_id = ? ORDER BY id", messageID)
+func callReply(st *store, messageID string) ([]any, error) {
+	pds, err := st.partsOf(messageID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var parts []any
-	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
-			return nil, err
-		}
-		pj := decodeData(data)
+	for _, pj := range pds {
 		if pj == nil {
 			continue
 		}
@@ -301,58 +274,54 @@ func callReply(pool *sql.DB, messageID string) ([]any, error) {
 			})
 		}
 	}
-	return parts, rows.Err()
+	return parts, nil
 }
 
 // callTrigger returns the message content preceding the given assistant message.
 func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) {
-	var sessionID string
-	var created int64
-	var data string
-	err := pool.QueryRow(
-		"SELECT id, session_id, time_created, data FROM message WHERE id = ?",
-		messageID).Scan(&messageID, &sessionID, &created, &data)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
+	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
-	if d := decodeData(data); d == nil || d["role"] != "assistant" {
+	m, ok, err := st.message(messageID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	if m.d == nil || m.d["role"] != "assistant" {
 		return nil, nil
 	}
-	reply, err := callReply(pool, messageID)
+	reply, err := callReply(st, messageID)
 	if err != nil {
 		return nil, err
 	}
-	var prev msgRow
-	err = pool.QueryRow(
-		`SELECT id, time_created, data FROM message
-		 WHERE session_id = ? AND (time_created < ? OR (time_created = ? AND id < ?))
-		 ORDER BY time_created DESC, id DESC LIMIT 1`,
-		sessionID, created, created, messageID).Scan(&prev.id, &prev.created, &prev.data)
-	if err == sql.ErrNoRows {
+	msgs, err := st.messages(m.sid, 0)
+	if err != nil {
+		return nil, err
+	}
+	// the message before this one; v2 bookkeeping messages (idle, model
+	// switches, ...) do not count
+	var prev *msg
+	for i := range msgs {
+		if msgs[i].id == messageID {
+			break
+		}
+		if r := msgs[i].role(); r == "user" || r == "assistant" || msgs[i].d == nil {
+			prev = &msgs[i]
+		}
+	}
+	if prev == nil {
 		return &provider.TriggerResp{Case: "start", Time: nil, Parts: []any{}, Reply: reply}, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	pd := decodeData(prev.data)
+	pd := prev.d
 	if pd == nil {
 		pd = map[string]any{}
 	}
-	var parts []any
-	prows, err := pool.Query("SELECT data FROM part WHERE message_id = ? ORDER BY id", prev.id)
+	pds, err := st.partsOf(prev.id)
 	if err != nil {
 		return nil, err
 	}
-	defer prows.Close()
-	for prows.Next() {
-		var pdata string
-		if err := prows.Scan(&pdata); err != nil {
-			return nil, err
-		}
-		pj := decodeData(pdata)
+	var parts []any
+	for _, pj := range pds {
 		if pj == nil {
 			continue
 		}
@@ -375,9 +344,6 @@ func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) 
 				Input: inS, CutI: cutI, Output: outS, CutO: cutO,
 			})
 		}
-	}
-	if err := prows.Err(); err != nil {
-		return nil, err
 	}
 	if parts == nil {
 		parts = []any{}
