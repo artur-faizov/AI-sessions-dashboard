@@ -82,7 +82,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
-          & $nsis -V2 -DVERSION=0.0.0-ci "-DEXE=$PWD\dist\dashboard.exe" "-DOUTFILE=$PWD\dist\ai-sessions-dashboard-setup.exe" scripts\windows-installer.nsi
+          & $nsis -V2 "-DVERSION=0.0.0-ci" "-DEXE=$PWD\dist\dashboard.exe" "-DOUTFILE=$PWD\dist\ai-sessions-dashboard-setup.exe" scripts\windows-installer.nsi
           if ($LASTEXITCODE) { exit 1 }
       - name: Install, run, uninstall
         run: |
@@ -147,6 +147,6 @@ jobs:
           cat "$log"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8787/)" = 200
           open "$app"; sleep 2
-          test "$(pgrep -fc 'AI Sessions Dashboard.app/Contents/Resources/dashboard')" = 1
+          test "$(pgrep -f "AI Sessions Dashboard.app/Contents/Resources/dashboard" | wc -l | tr -d " ")" = 1
           osascript -e 'quit app "AI Sessions Dashboard"'; sleep 3
           ! pgrep -f 'AI Sessions Dashboard.app/Contents/Resources/dashboard'
