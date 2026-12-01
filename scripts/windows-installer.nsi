@@ -52,8 +52,10 @@ BrandingText "${APPNAME} ${VERSION}"
 
 ; Stops a dashboard started from this install dir (not other copies, e.g. the
 ; one bundled with the JetBrains plugin) so its exe can be replaced or deleted.
+; Win32_Process, not Get-Process: this 32-bit installer's PowerShell can't read
+; the path of a 64-bit process from Get-Process.
 !macro StopDashboard
-  nsExec::Exec `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Process -Name dashboard -ErrorAction SilentlyContinue | Where-Object { $$_.Path -eq '$INSTDIR\${APPEXE}' } | Stop-Process -Force; Start-Sleep -Milliseconds 500"`
+  nsExec::Exec `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq '$INSTDIR\${APPEXE}' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Start-Sleep -Milliseconds 500"`
   Pop $0
 !macroend
 
