@@ -1,0 +1,65 @@
+# Builds the installers and checks they install, run and uninstall.
+name: installers-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["installers-test*"]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build .deb
+        run: |
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin desktop-file-utils shellcheck
+          shellcheck scripts/linux-deb.sh
+          make linux-deb VERSION=0.0.1
+          dpkg-deb --info dist/ai-sessions-dashboard_0.0.1_amd64.deb
+          dpkg-deb --contents dist/ai-sessions-dashboard_0.0.1_amd64.deb
+          dpkg-deb --info dist/ai-sessions-dashboard_0.0.1_arm64.deb | grep -q 'Architecture: arm64'
+      - name: Install
+        run: |
+          sudo apt-get install -y ./dist/ai-sessions-dashboard_0.0.1_amd64.deb
+          for f in /usr/bin/ai-sessions-dashboard /usr/bin/ai-sessions-dashboard-open \
+                   /usr/share/applications/ai-sessions-dashboard.desktop \
+                   /usr/share/icons/hicolor/scalable/apps/ai-sessions-dashboard.svg \
+                   /usr/share/icons/hicolor/256x256/apps/ai-sessions-dashboard.png; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
+          test -x /usr/bin/ai-sessions-dashboard-open
+          desktop-file-validate /usr/share/applications/ai-sessions-dashboard.desktop
+          shellcheck /usr/bin/ai-sessions-dashboard-open
+      - name: Launch, reopen, no second server
+        run: |
+          mkdir -p "$RUNNER_TEMP/stub"
+          printf '#!/bin/sh\necho "$1" >> "%s/opened"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/stub/xdg-open"
+          chmod +x "$RUNNER_TEMP/stub/xdg-open"
+          export PATH="$RUNNER_TEMP/stub:$PATH"
+          log="$HOME/.local/state/ai-sessions-dashboard/log"
+
+          ai-sessions-dashboard-open
+          for i in $(seq 30); do grep -q 'http://localhost:' "$log" 2>/dev/null && break; sleep 1; done
+          cat "$log"
+          url=$(grep -o 'http://localhost:[0-9]*' "$log" | tail -n 1)
+          test -n "$url"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url/")
+          echo "HTTP $code from $url"
+          test "$code" = 200
+          test "$(pgrep -c -f '^/usr/bin/ai-sessions-dashboard( |$)')" = 1
+
+          rm -f "$RUNNER_TEMP/opened"
+          ai-sessions-dashboard-open
+          sleep 2
+          test "$(pgrep -c -f '^/usr/bin/ai-sessions-dashboard( |$)')" = 1
+          grep -qx "$url" "$RUNNER_TEMP/opened"
+          pkill -f '^/usr/bin/ai-sessions-dashboard( |$)'
+      - name: Remove
+        run: |
+          sudo apt-get remove -y ai-sessions-dashboard
+          test ! -e /usr/bin/ai-sessions-dashboard
+          test ! -e /usr/share/applications/ai-sessions-dashboard.desktop
