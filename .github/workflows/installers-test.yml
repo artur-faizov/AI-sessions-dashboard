@@ -1,0 +1,66 @@
+# Builds the installers and checks them on real runners: install silently, start
+# the app, see it serve, uninstall. Run by hand or by pushing an installers-test* branch.
+name: installers-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["installers-test*"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build installer
+        run: |
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w" -o dist/dashboard.exe ./cmd/dashboard
+          if ($LASTEXITCODE) { exit 1 }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          & $nsis -V2 -DVERSION=0.0.0-ci "-DEXE=$PWD\dist\dashboard.exe" "-DOUTFILE=$PWD\dist\ai-sessions-dashboard-setup.exe" scripts\windows-installer.nsi
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, run, uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Assert($ok, $msg) { if (-not $ok) { throw "FAIL: $msg" }; Write-Host "ok: $msg" }
+          function WaitFor($cond, $sec) { for ($i = 0; $i -lt $sec * 2; $i++) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 500 }; return $false }
+          $dir = "$env:LOCALAPPDATA\Programs\AI Sessions Dashboard"
+          $exe = "$dir\dashboard.exe"
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\AI Sessions Dashboard.lnk"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AISessionsDashboard"
+
+          Start-Process dist\ai-sessions-dashboard-setup.exe -ArgumentList "/S" -Wait
+          Assert (Test-Path $exe) "exe installed"
+          Assert (Test-Path $lnk) "Start-menu shortcut"
+          Assert (Test-Path $key) "uninstall registry key"
+          Assert ((Get-ItemProperty $key).DisplayVersion -eq "0.0.0-ci") "DisplayVersion"
+          Assert ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq $exe) "shortcut target"
+
+          $env:NO_BROWSER = "1"
+          $p = Start-Process $exe -PassThru -WindowStyle Hidden
+          $up = WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30
+          Assert $up "dashboard answers 200 on :8787"
+
+          # reinstall over the running app (upgrade path): the setup must stop it and replace the exe
+          Start-Process dist\ai-sessions-dashboard-setup.exe -ArgumentList "/S" -Wait
+          Assert (WaitFor { $p.HasExited } 10) "running app stopped by the upgrade"
+          Assert (Test-Path $exe) "exe still installed after upgrade"
+
+          $p = Start-Process $exe -PassThru -WindowStyle Hidden
+          Assert (WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30) "dashboard up again"
+
+          # uninstall with the app running: the uninstaller must stop it; it re-runs itself
+          # from %TEMP%, so wait for the files to go rather than for the process
+          Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
+          Assert (WaitFor { $p.HasExited } 15) "running app stopped by the uninstaller"
+          Assert (WaitFor { -not (Test-Path $dir) } 30) "install dir removed"
+          Assert (-not (Test-Path $lnk)) "Start-menu shortcut removed"
+          Assert (-not (Test-Path $key)) "uninstall registry key removed"

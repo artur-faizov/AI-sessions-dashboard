@@ -30,7 +30,10 @@ chmod +x dashboard
 ./dashboard
 ```
 
-On Windows download and run `dashboard.exe`.
+On Windows download and run
+[`ai-sessions-dashboard-setup.exe`](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-setup.exe)
+(per-user install, no admin rights: Start-menu shortcut, uninstall from *Apps & features*),
+or just run the standalone `dashboard.exe`.
 
 **JetBrains IDE** (IntelliJ IDEA, PyCharm, GoLand, … 2023.3+) — Settings → Plugins →
 Marketplace → search for

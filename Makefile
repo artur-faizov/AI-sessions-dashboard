@@ -33,7 +33,7 @@ endif
 
 LDFLAGS := -trimpath -ldflags "-s -w"
 
-.PHONY: build build-all idea-plugin mac-app mac-app-install test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
+.PHONY: build build-all idea-plugin mac-app mac-app-install windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
 
 build:
 	@mkdir -p $(DIST)
@@ -64,6 +64,17 @@ mac-app-install: mac-app
 	rm -rf $(HOME)/Applications/TokenMonitor.app
 	cp -R $(DIST)/TokenMonitor.app $(HOME)/Applications/
 	@echo "Installed ~/Applications/TokenMonitor.app — drag it to the Dock"
+
+# Windows setup (per-user, Start-menu shortcut, uninstaller): needs NSIS's makensis
+# (apt-get install nsis / brew install makensis). VERSION defaults to the one in the code.
+VERSION ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' src/dashboard/run.go)
+
+windows-installer:
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(DIST)/dashboard.exe ./cmd/dashboard
+	makensis -V2 -DVERSION=$(VERSION) -DEXE=$(CURDIR)/$(DIST)/dashboard.exe \
+		-DOUTFILE=$(CURDIR)/$(DIST)/ai-sessions-dashboard-setup.exe scripts/windows-installer.nsi
+	@echo "Built $(DIST)/ai-sessions-dashboard-setup.exe ($(VERSION))"
 
 test:
 	$(GO) test ./...
