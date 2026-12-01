@@ -33,7 +33,7 @@ endif
 
 LDFLAGS := -trimpath -ldflags "-s -w"
 
-.PHONY: build build-all idea-plugin mac-app mac-app-zip mac-app-install test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
+.PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
 
 build:
 	@mkdir -p $(DIST)
@@ -54,6 +54,13 @@ build-all:
 # idea-plugin/build/distributions/ai-sessions-dashboard-<version>.zip (needs a JDK 17+)
 idea-plugin: build-all
 	cd idea-plugin && ./gradlew buildPlugin
+
+# Debian/Ubuntu packages (app-menu entry + icon) from the Linux binaries:
+# dist/ai-sessions-dashboard_<VERSION>_{amd64,arm64}.deb (needs dpkg-deb; rsvg-convert adds a PNG icon)
+VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)
+linux-deb: build-all
+	@bash scripts/linux-deb.sh $(DIST)/dashboard-lin-x64 amd64 $(or $(VERSION),0.0.0) $(DIST)
+	@bash scripts/linux-deb.sh $(DIST)/dashboard-lin-arm64 arm64 $(or $(VERSION),0.0.0) $(DIST)
 
 # macOS .app wrapper (for Finder/Dock); install copies it to ~/Applications
 mac-app: build
