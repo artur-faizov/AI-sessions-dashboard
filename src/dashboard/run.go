@@ -15,7 +15,8 @@ import (
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
-const Version = "3.2.5"
+// Version can be overridden at build time: -ldflags "-X .../src/dashboard.Version=…"
+var Version = "3.2.5"
 
 const defaultPort = 8787
 
@@ -122,6 +123,10 @@ func Run(providers []provider.Provider, args []string) int {
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		return 1
+	}
+	if restart := pendingRestart(); restart != nil {
+		fmt.Println("\nrestarting with the update…")
+		restart() // does not return
 	}
 	fmt.Println("\nbye")
 	return 0

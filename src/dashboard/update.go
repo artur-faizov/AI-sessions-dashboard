@@ -63,6 +63,7 @@ var (
 	updCache   *ghRelease
 	updChecked time.Time
 	updBusy    bool
+	updRestart func() // set by an installed update; Run calls it after the server stops
 	updHTTP    = &http.Client{Timeout: 5 * time.Minute}
 	// for tests
 	updFetch = fetchLatest
@@ -70,7 +71,11 @@ var (
 )
 
 func fetchLatest(ctx context.Context) (*ghRelease, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", releasesAPI, nil)
+	url := releasesAPI
+	if u := os.Getenv("AISD_RELEASES_URL"); u != "" { // tests: a fake release
+		url = u
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "ai-sessions-dashboard/"+Version)
 	resp, err := updHTTP.Do(req)
@@ -246,14 +251,19 @@ func (s *server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
+	// Run calls restart once the server has stopped (frees the port first)
 	go func() {
 		time.Sleep(300 * time.Millisecond)
+		updMu.Lock()
+		updRestart = restart
+		updMu.Unlock()
 		if srv, _ := runningServer(); srv != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			srv.Shutdown(ctx)
 			cancel()
+		} else {
+			restart()
 		}
-		restart()
 	}()
 }
 
@@ -341,6 +351,13 @@ func installUpdate(kind, exe, url string) (func(), error) {
 		}, nil
 	}
 	return nil, errors.New("this install can't update itself")
+}
+
+// pendingRestart returns the restart an installed update left for Run.
+func pendingRestart() func() {
+	updMu.Lock()
+	defer updMu.Unlock()
+	return updRestart
 }
 
 func lastLine(s string) string {

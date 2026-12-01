@@ -1,5 +1,6 @@
 # On a v* tag: test, cross-compile every target, build the JetBrains IDE plugin zip
-# (with those binaries in its bin/), the Linux .deb packages, and publish them all as a GitHub Release.
+# (with those binaries in its bin/), the Linux .deb packages and the Windows installer,
+# publish them all as a GitHub Release, then add the macOS .app zip (mac-app job).
 name: release
 
 on:
@@ -31,6 +32,12 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y librsvg2-bin
           make linux-deb VERSION="${GITHUB_REF_NAME#v}"
+          # fixed names, so README links to releases/latest/download/... keep working
+          for a in amd64 arm64; do mv dist/ai-sessions-dashboard_*_$a.deb dist/ai-sessions-dashboard_$a.deb; done
+      - name: Build Windows installer
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis
+          make windows-installer VERSION="${GITHUB_REF_NAME#v}"
       - name: Build IDE plugin
         working-directory: idea-plugin
         run: ./gradlew buildPlugin --no-daemon
@@ -41,6 +48,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
             dist/dashboard-mac-darwin dist/dashboard-lin-x64 dist/dashboard-lin-arm64 dist/dashboard.exe \
             dist/ai-sessions-dashboard_*.deb \
+            dist/ai-sessions-dashboard-setup.exe \
             idea-plugin/build/distributions/ai-sessions-dashboard-*.zip
 
   # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask.

@@ -17,37 +17,48 @@ tokens spent and estimated cost.
 - **Live alerts** — sound and a blinking row when an agent asks a question, waits for a
   permission or has finished
 - **Private** — reads the agents' local session files read-only; nothing leaves your machine
+  (the only request out is the optional update check to GitHub)
 
 ## Install
 
-**macOS (Apple Silicon) and Linux** — with [Homebrew](https://brew.sh):
+**macOS (Apple Silicon)** — the app, with [Homebrew](https://brew.sh):
 
 ```bash
-brew install artur-faizov/tap/ai-sessions-dashboard
-ai-sessions-dashboard
+brew install --cask artur-faizov/tap/ai-sessions-dashboard
 ```
 
-`brew upgrade` picks up new releases.
+or download [ai-sessions-dashboard-mac.zip](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-mac.zip),
+unzip it and move *AI Sessions Dashboard* to Applications. It isn't notarized yet, so on
+the first launch macOS refuses it; right-click it → *Open* → *Open* (once).
 
-**Windows** — download
-[dashboard.exe](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/dashboard.exe)
-and run it. If SmartScreen warns, click *More info* → *Run anyway*.
-
-**Without Homebrew** — download the binary for your OS from the
-[latest release](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest)
-(`dashboard-mac-darwin`, `dashboard-lin-x64`, `dashboard-lin-arm64`), make it executable
-and run it:
+**Ubuntu / Debian** — download the package for your CPU,
+[amd64](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard_amd64.deb) or [arm64](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard_arm64.deb),
+and install it:
 
 ```bash
-curl -L -o dashboard https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/dashboard-mac-darwin
-chmod +x dashboard
-./dashboard
+sudo apt install ./ai-sessions-dashboard_*.deb
 ```
+
+then start *AI Sessions Dashboard* from the app menu.
+
+**Windows** — download and run
+[ai-sessions-dashboard-setup.exe](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-setup.exe)
+(per-user install, no admin rights; remove it in *Apps & features*). If SmartScreen
+warns, click *More info* → *Run anyway*.
 
 **JetBrains IDE** (IntelliJ IDEA, PyCharm, GoLand, … 2023.3+) — Settings → Plugins →
 Marketplace → search for
 [AI Sessions Dashboard](https://plugins.jetbrains.com/plugin/35961-ai-sessions-dashboard),
 then open the *AI Sessions* tool window on the right.
+
+**Updates** — when a new release is out, an *update* button appears next to the version
+in the header; it installs the new version and restarts the dashboard. Turn the check off
+in Settings (gear icon) → *check for updates*.
+
+Also available: a single binary for each OS on the
+[releases page](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest)
+(`dashboard-mac-darwin`, `dashboard-lin-x64`, `dashboard-lin-arm64`, `dashboard.exe`) and
+a Homebrew formula for the command line (`brew install artur-faizov/tap/ai-sessions-dashboard`).
 
 ## Usage
 
