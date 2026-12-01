@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +80,13 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db_not_found"})
 			return
 		}
-		nodes, err := s.mergedTree(time.Now().UnixMilli())
+		now := time.Now().UnixMilli()
+		// ?beats=<ms>: the ECG start the UI needs (the selected period's start)
+		beatsFrom := provider.DefaultBeatsFrom(now)
+		if v, err := strconv.ParseInt(r.URL.Query().Get("beats"), 10, 64); err == nil && v > 0 && v < beatsFrom {
+			beatsFrom = v
+		}
+		nodes, err := s.mergedTree(now, beatsFrom)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return

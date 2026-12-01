@@ -25,7 +25,11 @@ type Provider interface {
 	// data path). Without a filter, providers without data are just left out.
 	FatalWhenMissing() bool
 
+	// BuildTree is BuildTreeBeats with beats for the last BeatWindowMS.
 	BuildTree(nowMS int64) ([]*SessionNode, error)
+	// BuildTreeBeats builds the tree; nodes that WantBeats(n, beatsFrom)
+	// carry their beats (at least those from beatsFrom on).
+	BuildTreeBeats(nowMS, beatsFrom int64) ([]*SessionNode, error)
 	SessionCalls(sid string) ([]CallRec, error)
 	SessionPrompt(sid string) ([]string, error)
 	// CallTrigger returns nil, nil when the message is unknown.

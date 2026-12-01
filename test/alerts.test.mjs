@@ -46,7 +46,7 @@ function boot(first, store = {}) {
             documentElement: new El('html'), title: '', body: new El('body'),
             querySelector: el, querySelectorAll: () => [], addEventListener() {},
         },
-        fetch: async u => u === '/api/tree' ? {ok: true, json: async () => tree} : {ok: false, status: 404},
+        fetch: async u => u.replace(/\?.*$/, '') === '/api/tree' ? {ok: true, json: async () => tree} : {ok: false, status: 404},
         I18N: {tr: k => k, LANGS: [], curLang: () => 'en', setLang() {}, locale: () => 'en-US'},
         localStorage: {
             getItem: k => k in store ? store[k] : null,

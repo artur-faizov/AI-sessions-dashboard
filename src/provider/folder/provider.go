@@ -181,6 +181,10 @@ func relabel(n *provider.SessionNode, names map[string]string) {
 	}
 }
 
+func (p *Provider) BuildTreeBeats(nowMS, _ int64) ([]*provider.SessionNode, error) {
+	return p.BuildTree(nowMS)
+}
+
 func (p *Provider) BuildTree(int64) ([]*provider.SessionNode, error) {
 	files, err := p.load()
 	if err != nil {

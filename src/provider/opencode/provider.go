@@ -160,9 +160,13 @@ func (p *Provider) SetDataPath(path string) error {
 	return nil
 }
 
-func (p *Provider) BuildTree(nowMS int64) (out []*provider.SessionNode, err error) {
+func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
+	return p.BuildTreeBeats(nowMS, provider.DefaultBeatsFrom(nowMS))
+}
+
+func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) (out []*provider.SessionNode, err error) {
 	err = p.withPool(func(pool *sql.DB) error {
-		out, err = buildTree(pool, nowMS)
+		out, err = buildTree(pool, nowMS, beatsFrom)
 		return err
 	})
 	return out, err

@@ -1001,7 +1001,7 @@ func (f *claudeFile) assistantParts(m *claudeMsg) []any {
 
 // --- tree assembly ---
 
-func (c *Provider) claudeTree(nowMS int64) ([]*provider.SessionNode, error) {
+func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
 	idx := c.scanIndex()
 	nodes := map[string]*provider.SessionNode{}
 	launched := map[string][]*claudeSession{} // parent id -> its subagents
@@ -1046,7 +1046,7 @@ func (c *Provider) claudeTree(nowMS int64) ([]*provider.SessionNode, error) {
 		}
 	}
 	for id, n := range nodes {
-		if n.Active || nowMS-n.Updated < provider.BeatWindowMS {
+		if provider.WantBeats(n, beatsFrom) {
 			f := idx.lookup(id).file
 			_, _, _, _, _, _, beats, _ := f.stats()
 			sort.Slice(beats, func(i, j int) bool { return beats[i][0] < beats[j][0] })

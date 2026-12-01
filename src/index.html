@@ -973,6 +973,35 @@
             cursor: grab
         }
 
+        #spansel.dim {
+            background: rgba(122, 162, 247, .06);
+            border-color: rgba(122, 162, 247, .45)
+        }
+
+        #spanrec {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            min-width: 3px;
+            background: rgba(122, 162, 247, .3);
+            border: 0 solid var(--acc);
+            border-width: 0 2px;
+            pointer-events: none
+        }
+
+        #spanhist.hassess path:not(.sess) {
+            fill: rgba(229, 72, 77, .28)
+        }
+
+        #spanhist path.sess {
+            fill: rgba(255, 70, 80, .35);
+            stroke: #ff3b45;
+            stroke-width: 2.5px;
+            stroke-linejoin: round;
+            vector-effect: non-scaling-stroke;
+            filter: drop-shadow(0 0 2px rgba(255, 92, 99, .9))
+        }
+
         #spansel > i {
             position: absolute;
             top: 0;
@@ -2513,7 +2542,7 @@
         <button class="fbtn" id="tree-fbtn" onclick="openTreeFilter()" title="session filter">extra filters</button></div>
         <div id="spanrow">
         <span id="spanlabel">period</span>
-        <div id="spanbar"><div id="spandays"></div><svg id="spanhist" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="spannow"></div><div id="spansel"><i class="l"></i><i class="r"></i></div></div>
+        <div id="spanbar"><div id="spandays"></div><svg id="spanhist" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="spannow"></div><div id="spansel"><i class="l"></i><i class="r"></i></div><div id="spanrec" hidden></div></div>
         <span id="spannav"><button type="button" class="fbtn spanstep" id="spanprev">◀</button><span id="spanpre"></span><button type="button" class="fbtn spanstep" id="spannext">▶</button></span>
         <label class="hlbox fchip" id="recbox" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this."><input type="checkbox" id="reconly" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this."><svg class="ecg" viewBox="0 0 34 20" aria-hidden="true"><polyline points="0,10 10,10 12,12 14,2 16,14 18,10 34,10"/></svg><span id="reclabel" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this.">recent</span><input type="range" id="recwin" min="0" max="1000" title="how far back counts as recent"><span id="recwintxt">15m</span></label>
         </div>
@@ -3354,6 +3383,16 @@
         const el = document.querySelector('#spansel');
         el.style.left = pct(SPAN.from) + '%';
         el.style.width = (pct(SPAN.to) - pct(SPAN.from)) + '%';
+        // "recent" on: the list shows only its window, so that is what lights up
+        const now = NOW || Date.now(), rec = recOn(now), r = document.querySelector('#spanrec');
+        el.classList.toggle('dim', rec);
+        r.hidden = !rec;
+        if (rec) {
+            const [a, b] = ecgWindow(now);
+            r.style.left = pct(a) + '%';
+            r.style.width = (pct(b) - pct(a)) + '%';
+            r.title = spanText(a, b);
+        }
     }
 
     function renderSpan(tree) {
@@ -3376,7 +3415,9 @@
             const x0 = pct(vs + i * HOUR_MS), x1 = pct(Math.min(ve, vs + (i + 1) * HOUR_MS)), y = 100 - Math.sqrt(v) / mx * 100;
             p += `L${x0.toFixed(3)} ${y.toFixed(2)}L${x1.toFixed(3)} ${y.toFixed(2)}`;
         });
-        document.querySelector('#spanhist').innerHTML = `<path d="${p}L100 100Z"/>`;
+        const sp = spanSessPath(vs, ve), hist = document.querySelector('#spanhist');
+        hist.innerHTML = `<path d="${p}L100 100Z"/>` + sp;
+        hist.classList.toggle('hassess', !!sp);
         document.querySelector('#spannow').style.left = pct(now) + '%';
         placeSpanSel(view);
         document.querySelector('#spansel').title = spanText(SPAN.from, SPAN.to);
@@ -3387,6 +3428,45 @@
     }
 
     const spanHasNow = now => SPAN.from <= now && now < SPAN.to;
+    const recOn = now => REC.only && spanHasNow(now);
+
+    // The time window the session EKGs draw: the last REC.win minutes while the
+    // period holds now, else the whole period — so a past day shows its own calls.
+    function ecgWindow(now) {
+        return spanHasNow(now) ? [now - REC.win * 60 * 1000, now] : [SPAN.from, Math.min(SPAN.to, now)];
+    }
+
+    // The selected session's calls per hour as a bright red step line over the
+    // histogram (own scale), so its share of the common timeline stands out.
+    function spanSessPath(vs, ve) {
+        if (!sel || !CALLS.length) return '';
+        const n = Math.ceil((ve - vs) / HOUR_MS), cnt = new Array(n).fill(0);
+        for (const c of CALLS) {
+            const t = c.time;
+            if (t >= vs && t < ve) cnt[Math.floor((t - vs) / HOUR_MS)]++;
+        }
+        const mx = Math.sqrt(Math.max(0, ...cnt));
+        if (!mx) return '';
+        const pct = t => ((t - vs) / (ve - vs) * 100).toFixed(3);
+        let d = '', up = false;
+        cnt.forEach((v, i) => {
+            const x0 = pct(vs + i * HOUR_MS), x1 = pct(Math.min(ve, vs + (i + 1) * HOUR_MS));
+            if (!v) return void (up = false);
+            const y = (100 - Math.max(12, Math.sqrt(v) / mx * 100)).toFixed(2);
+            d += (up ? 'L' : `M${x0} 100L`) + `${x0} ${y}L${x1} ${y}`;
+            if (!cnt[i + 1]) d += `L${x1} 100`;
+            up = true;
+        });
+        return `<path class="sess" d="${d}"/>`;
+    }
+
+    // Ask the server for beats back to the EKG window start when it moved
+    // before what the last poll covered (a past period was picked).
+    let beatsFrom = 0;
+    const beatsNeed = () => Math.floor(ecgWindow(Date.now())[0] / 60000) * 60000;
+    function beatsCheck() {
+        if (beatsFrom && beatsNeed() < beatsFrom) load();
+    }
 
     function resolveSpan(now) {
         if (SPAN.scale && SPAN.live) [SPAN.from, SPAN.to] = periodRange(SPAN.scale, now, 0);
@@ -3398,6 +3478,7 @@
         SPAN = {scale: scale || null, live: !!scale && from <= now && now < to, from, to};
         render();
         saveSettings();
+        beatsCheck();
     }
 
     // ◀ ▶ step one day/week of the scale, a custom range by its own length.
@@ -3492,6 +3573,7 @@
         }
         render();
         saveSettings();
+        beatsCheck();
     };
     spanBar.addEventListener('pointerup', spanDragEnd);
     spanBar.addEventListener('pointercancel', spanDragEnd);
@@ -3787,7 +3869,7 @@
     // Shared timeline anchor: one Date.now() per render pass so every EKG row
     // maps beat timestamps onto the identical time axis — spikes line up
     // vertically across sessions, making start order obvious.
-    let NOW = 0;
+    let NOW = 0, SPAN_TREE = [];
 
     function render() {
         if (document.querySelector('#tree .rninput')) return; // keep an in-progress rename alive across auto-refresh
@@ -3833,6 +3915,7 @@
         document.querySelector('#tree').innerHTML = h;
         updateFilterCount();
         syncGearStats();
+        SPAN_TREE = filtered;
         renderSpan(filtered);
     }
 
@@ -3870,9 +3953,9 @@
         const moneyTip = totalOwnTip + tr('node.money.tip') + ' · ' + pricesTip();
         const open = COLLAPSED.has(s.id) ? false : EXPANDED.has(s.id) ? true : (depth < 2 || hasSub && kids.length <= 6);
         const heartNow = NOW || Date.now();
-        const recWinMs = REC.win * 60 * 1000;
-        const heart = s.active || s.updated >= heartNow - recWinMs
-            ? `<svg class="ttlbg" viewBox="0 0 34 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${ecgPoints(s.beats, heartNow, {win: recWinMs})}"/><path d="${ecgRises(s.beats, heartNow, {win: recWinMs})}"/></svg>`
+        const [ew0, ew1] = ecgWindow(heartNow), ecgO = {win: Math.max(1, ew1 - ew0)};
+        const heart = (s.active && ew1 === heartNow) || (s.updated >= ew0 && (s.created || 0) <= ew1)
+            ? `<svg class="ttlbg" viewBox="0 0 34 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${ecgPoints(s.beats, ew1, ecgO)}"/><path d="${ecgRises(s.beats, ew1, ecgO)}"/></svg>`
             : '';
         const ttlTip = s.active ? `${s.title} · ${tr('node.active.tip')} · ${tr('node.active.updated', {ago: dur(heartNow - s.updated)})}` : s.title;
         const hl = hotLevel(s.maxctx, HOT.warn, HOT.crit);
@@ -4859,6 +4942,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             SEG_FLIP = new Set();
             refreshCalls();
             loadTreeSpans(id);
+            renderSpan(SPAN_TREE);
         }
         updateFilterBtns();
     }
@@ -4933,6 +5017,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             clearTimeout(selectSession.t);
             sel = null;
             CALLS = [];
+            renderSpan(SPAN_TREE);
             markSel('');
             document.querySelector('#detail').innerHTML = emptyDetailHtml();
             return;
@@ -5404,7 +5489,8 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         refreshLeft = 5;
         refreshLabel();
         try {
-            const r = await fetch('/api/tree');
+            const need = beatsNeed();
+            const r = await fetch('/api/tree?beats=' + need);
             const j = await r.json();
             if (j && j.error === 'db_not_found') {
                 TREE = [];
@@ -5415,6 +5501,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
                 return;
             }
             TREE = j;
+            beatsFrom = need;
             if (requalify(TREE, CHK.marked, SNAME)) saveSettings();
             syncDbCounts();
             computeOrder();

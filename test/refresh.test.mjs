@@ -50,6 +50,7 @@ function boot(routes = {}) {
     const rmap = new Map(Object.entries(routes));
     const fetchLog = [];
     const fetch = async u => {
+        u = u.replace(/\?.*$/, ''); // /api/tree?beats=…
         fetchLog.push(u);
         const body = rmap.get(u);
         return body ? {ok: true, json: async () => body} : {ok: false, status: 404};

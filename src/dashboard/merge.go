@@ -69,13 +69,13 @@ func qualifiedTree(prov string, nodes []*provider.SessionNode) []*provider.Sessi
 // A root session whose own id an earlier provider already served is dropped,
 // so a copy (an exported session read back by the folder provider, which is
 // registered last) never shows next to the live session.
-func (s *server) mergedTree(nowMS int64) ([]*provider.SessionNode, error) {
+func (s *server) mergedTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
 	out := []*provider.SessionNode{}
 	seen := map[string]bool{}
 	var errs []error
 	ok := 0
 	for _, p := range s.available() {
-		nodes, err := p.BuildTree(nowMS)
+		nodes, err := p.BuildTreeBeats(nowMS, beatsFrom)
 		if err != nil {
 			errs = append(errs, errors.New(p.Name()+": "+err.Error()))
 			continue
@@ -88,6 +88,7 @@ func (s *server) mergedTree(nowMS int64) ([]*provider.SessionNode, error) {
 			}
 		}
 		markIDs(seen, kept)
+		provider.ClipBeats(kept, beatsFrom)
 		out = append(out, qualifiedTree(p.Name(), kept)...)
 	}
 	if ok == 0 && len(errs) > 0 {

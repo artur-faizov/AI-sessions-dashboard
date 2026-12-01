@@ -68,7 +68,11 @@ func (c *Provider) SetDataPath(path string) error {
 }
 
 func (c *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
-	return c.claudeTree(nowMS)
+	return c.claudeTree(nowMS, provider.DefaultBeatsFrom(nowMS))
+}
+
+func (c *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
+	return c.claudeTree(nowMS, beatsFrom)
 }
 
 func (c *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {

@@ -13,11 +13,11 @@ import (
 // it to count as active; lock files can outlive a crashed CLI process.
 const activeWindowMS = 10 * 60 * 1000
 
-func (p *Provider) buildTree(nowMS int64) []*provider.SessionNode {
+func (p *Provider) buildTree(nowMS, beatsFrom int64) []*provider.SessionNode {
 	td := p.loadTokens()
 	roots := []*provider.SessionNode{}
 	for _, s := range p.scan() {
-		roots = append(roots, s.tree(nowMS, td))
+		roots = append(roots, s.tree(nowMS, beatsFrom, td))
 	}
 	sort.SliceStable(roots, func(i, j int) bool { return roots[i].Created > roots[j].Created })
 	return roots
@@ -79,7 +79,7 @@ func setTokens(n *provider.SessionNode, t nodeTokens) {
 }
 
 // tree builds the root node of one session with its subagent subtree.
-func (s *session) tree(nowMS int64, td tokenData) *provider.SessionNode {
+func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNode {
 	locked := hasLock(s.dir)
 	root := s.rootNode(nowMS, locked)
 	root.Dur = provider.ActiveDur(root.Dur, s.calls("", td))
@@ -97,7 +97,7 @@ func (s *session) tree(nowMS int64, td tokenData) *provider.SessionNode {
 		parent.Children = append(parent.Children, nodes[id])
 	}
 	for _, n := range nodes {
-		if n.Active || nowMS-n.Updated < provider.BeatWindowMS {
+		if provider.WantBeats(n, beatsFrom) {
 			agent := ""
 			if n != root {
 				_, agent, _ = strings.Cut(n.ID, "/")

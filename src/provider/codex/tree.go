@@ -149,6 +149,10 @@ func resolvedParents(sessions map[string]*session) map[string]string {
 }
 
 func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
+	return p.BuildTreeBeats(nowMS, provider.DefaultBeatsFrom(nowMS))
+}
+
+func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	sessions := p.scan()
@@ -194,7 +198,7 @@ func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
 			n.Reason += c.Reason
 			n.MaxCtx = max(n.MaxCtx, c.Ctx)
 			provider.ByModelAdd(n.ByModel, c.Model, &provider.SubtreeSums{In: c.In, Out: c.Out, Cr: c.Cr, Cw: c.Cw, Reason: c.Reason})
-			if c.Time > 0 && (n.Active || nowMS-n.Updated < provider.BeatWindowMS) {
+			if c.Time > 0 && provider.WantBeats(n, beatsFrom) {
 				n.Beats = append(n.Beats, provider.Beat{c.Time, c.Time})
 			}
 		}

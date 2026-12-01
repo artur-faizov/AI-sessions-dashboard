@@ -116,3 +116,21 @@ func TestInputText(t *testing.T) {
 		t.Fatalf("nil: %v", got)
 	}
 }
+
+func TestClipBeatsKeepsWindowAndInFlight(t *testing.T) {
+	kid := &SessionNode{Beats: []Beat{{10, 20}, {90, 0}}}
+	root := &SessionNode{Beats: []Beat{{10, 20}, {40, 60}, {70, 120}}, Children: []*SessionNode{kid}}
+	ClipBeats([]*SessionNode{root}, 50)
+	if len(root.Beats) != 2 || root.Beats[0] != (Beat{40, 60}) || root.Beats[1] != (Beat{70, 120}) {
+		t.Fatalf("root beats = %v", root.Beats)
+	}
+	if len(kid.Beats) != 1 || kid.Beats[0] != (Beat{90, 0}) {
+		t.Fatalf("kid beats = %v", kid.Beats)
+	}
+}
+
+func TestWantBeats(t *testing.T) {
+	if !WantBeats(&SessionNode{Updated: 100}, 50) || WantBeats(&SessionNode{Updated: 40}, 50) || !WantBeats(&SessionNode{Active: true}, 50) {
+		t.Fatal("WantBeats: updated after beatsFrom or active")
+	}
+}

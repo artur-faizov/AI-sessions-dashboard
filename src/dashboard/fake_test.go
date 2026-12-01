@@ -60,6 +60,10 @@ func (f *fakeProvider) SetDataPath(path string) error {
 	return nil
 }
 
+func (f *fakeProvider) BuildTreeBeats(nowMS, _ int64) ([]*provider.SessionNode, error) {
+	return f.BuildTree(nowMS)
+}
+
 func (f *fakeProvider) BuildTree(int64) ([]*provider.SessionNode, error) {
 	if f.tree == nil {
 		return []*provider.SessionNode{}, nil

@@ -14,9 +14,35 @@ import (
 // ActiveWindowMS is how recently a session must have been updated to count as "active".
 const ActiveWindowMS = 15 * 60 * 1000
 
-// BeatWindowMS is the longest "recent" window the UI offers: sessions updated
-// within it carry beats so the ECG can span the whole selected window.
+// BeatWindowMS is the longest "recent" window the UI offers: by default
+// sessions updated within it carry beats so the ECG can span that window.
 const BeatWindowMS = 24 * 60 * 60 * 1000
+
+// DefaultBeatsFrom is the beat window start BuildTree uses: BeatWindowMS back from nowMS.
+func DefaultBeatsFrom(nowMS int64) int64 { return nowMS - BeatWindowMS }
+
+// WantBeats reports whether n carries beats when the ECG may show calls from
+// beatsFrom on: it is active or was updated after beatsFrom.
+func WantBeats(n *SessionNode, beatsFrom int64) bool {
+	return n.Active || n.Updated > beatsFrom
+}
+
+// ClipBeats drops, in place and through the whole tree, the beats that ended
+// before from; an in-flight beat (end 0) is always kept.
+func ClipBeats(nodes []*SessionNode, from int64) {
+	for _, n := range nodes {
+		if n.Beats != nil {
+			kept := n.Beats[:0]
+			for _, b := range n.Beats {
+				if b[1] == 0 || b[1] >= from || b[0] >= from {
+					kept = append(kept, b)
+				}
+			}
+			n.Beats = kept
+		}
+		ClipBeats(n.Children, from)
+	}
+}
 
 // WaitBeforeMS is the time the session waited on a human before calls[i]: the
 // gap since the previous call when calls[i] was triggered by human input, else 0.

@@ -64,6 +64,7 @@ function boot({routes = {}, stored = null} = {}) {
     const rmap = new Map(Object.entries(routes));
     const fetchLog = [];
     const fetch = async (u, init = {}) => {
+        u = u.replace(/\?.*$/, ''); // /api/tree?beats=…
         fetchLog.push({u, init});
         if (u === '/api/db' && (init.method || 'GET') === 'POST') {
             const body = JSON.parse(init.body);

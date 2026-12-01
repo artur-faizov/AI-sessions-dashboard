@@ -101,7 +101,7 @@ func sessionBeats(st *store, sessionID string, sinceMs int64, active bool) ([]pr
 	return kept, nil
 }
 
-func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
+func buildTree(pool *sql.DB, nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
 	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
@@ -192,8 +192,8 @@ func buildTree(pool *sql.DB, nowMS int64) ([]*provider.SessionNode, error) {
 			}
 			n.State = state
 		}
-		if n.Active || nowMS-n.Updated < provider.BeatWindowMS {
-			beats, err := sessionBeats(st, n.ID, nowMS-provider.BeatWindowMS, n.Active)
+		if provider.WantBeats(n, beatsFrom) {
+			beats, err := sessionBeats(st, n.ID, beatsFrom, n.Active)
 			if err != nil {
 				return nil, err
 			}
