@@ -16,7 +16,7 @@ import (
 )
 
 // Version can be overridden at build time: -ldflags "-X .../src/dashboard.Version=…"
-var Version = "3.2.5"
+var Version = "3.2.6"
 
 const defaultPort = 8787
 

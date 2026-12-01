@@ -28,13 +28,17 @@ tokens spent and estimated cost.
 | 🪟 **Windows** | [ai-sessions-dashboard-setup.exe](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-setup.exe) | |
 | 🧩 **JetBrains IDE** | [Marketplace plugin](https://plugins.jetbrains.com/plugin/35961-ai-sessions-dashboard) | |
 
-### 🍎 macOS
+<details>
+<summary><b>🍎 macOS</b></summary>
 
 Unzip and move **AI Sessions Dashboard** to Applications, or install it with Homebrew
 (command above). The app isn't notarized yet: on the first launch right-click it →
 *Open* → *Open* (only once; Homebrew skips this step).
 
-### 🐧 Ubuntu / Debian
+</details>
+
+<details>
+<summary><b>🐧 Ubuntu / Debian</b></summary>
 
 ```bash
 sudo apt install ./ai-sessions-dashboard_amd64.deb   # or _arm64.deb
@@ -42,22 +46,33 @@ sudo apt install ./ai-sessions-dashboard_amd64.deb   # or _arm64.deb
 
 Then start **AI Sessions Dashboard** from the app menu.
 
-### 🪟 Windows
+</details>
+
+<details>
+<summary><b>🪟 Windows</b></summary>
 
 Run the setup: it installs for your user only (no admin rights) and adds a Start-menu
 shortcut; remove it in *Apps & features*. If SmartScreen warns, click *More info* →
 *Run anyway*.
 
-### 🧩 JetBrains IDE
+</details>
+
+<details>
+<summary><b>🧩 JetBrains IDE</b></summary>
 
 IntelliJ IDEA, PyCharm, GoLand, … 2023.3+: Settings → Plugins → Marketplace → search for
 *AI Sessions Dashboard*, then open the *AI Sessions* tool window on the right.
 
-### Updates
+</details>
+
+<details>
+<summary><b>Updates</b></summary>
 
 When a new release is out, an **⬆ update** button appears next to the version in the
 header: it installs the new version and restarts the dashboard. Turn the check off in
 Settings (gear icon) → *check for updates*.
+
+</details>
 
 Single binaries for every OS (`dashboard-mac-darwin`, `dashboard-lin-x64`,
 `dashboard-lin-arm64`, `dashboard.exe`) are on the

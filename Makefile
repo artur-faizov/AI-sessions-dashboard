@@ -31,6 +31,9 @@ else
   HOST_OUT := $(DIST)/dashboard-$(HOST_NAME)
 endif
 
+# installers' version: the one in the code unless given (VERSION=1.2.3)
+VERSION ?= $(shell sed -n 's/^var Version = "\(.*\)"/\1/p' src/dashboard/run.go)
+
 LDFLAGS := -trimpath -ldflags "-s -w"
 
 .PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
@@ -57,7 +60,6 @@ idea-plugin: build-all
 
 # Debian/Ubuntu packages (app-menu entry + icon) from the Linux binaries:
 # dist/ai-sessions-dashboard_<VERSION>_{amd64,arm64}.deb (needs dpkg-deb; rsvg-convert adds a PNG icon)
-VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)
 linux-deb: build-all
 	@bash scripts/linux-deb.sh $(DIST)/dashboard-lin-x64 amd64 $(or $(VERSION),0.0.0) $(DIST)
 	@bash scripts/linux-deb.sh $(DIST)/dashboard-lin-arm64 arm64 $(or $(VERSION),0.0.0) $(DIST)
@@ -77,8 +79,7 @@ mac-app-install: mac-app
 	@echo "Installed ~/Applications/AI Sessions Dashboard.app — drag it to the Dock"
 
 # Windows setup (per-user, Start-menu shortcut, uninstaller): needs NSIS's makensis
-# (apt-get install nsis / brew install makensis). VERSION defaults to the one in the code.
-VERSION ?= $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' src/dashboard/run.go)
+# (apt-get install nsis / brew install makensis).
 
 windows-installer:
 	@mkdir -p $(DIST)
