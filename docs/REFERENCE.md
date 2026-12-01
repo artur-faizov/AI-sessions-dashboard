@@ -6,17 +6,15 @@ provider. For a short overview and install steps see the [README](../README.md).
 ## How to use
 
 ```bash
-go run ./cmd/dashboard
+ai-sessions-dashboard    # installed with Homebrew; or ./dashboard, dashboard.exe from the release
 ```
-
-(or run a prebuilt binary from `dist/` — see "Standalone executable" below)
 
 Opens http://localhost:8787 in your browser.
 
-- Custom port: `PORT=9000 go run ./cmd/dashboard` — if the port is busy, it
+- Custom port: `PORT=9000 ai-sessions-dashboard` — if the port is busy, it
   automatically tries the next ports (8788, 8789, …) and says so
-- Custom database: `go run ./cmd/dashboard --db /path/to/opencode.db` (or `DB_PATH=/path/to/opencode.db go run ./cmd/dashboard`)
-- Show version: `go run ./cmd/dashboard --version` (also displayed in the Settings panel, gear icon)
+- Custom database: `ai-sessions-dashboard --db /path/to/opencode.db` (or `DB_PATH=/path/to/opencode.db ai-sessions-dashboard`)
+- Show version: `ai-sessions-dashboard --version` (also displayed in the Settings panel, gear icon)
 - Press `Ctrl+C` to stop
 
 ### Database location
@@ -64,7 +62,7 @@ make mac-app-install  # macOS: also copy it to ~/Applications
   `dist/dashboard-lin-arm64` (linux/arm64), `dist/dashboard-mac-darwin`
   (darwin/arm64), `dist/dashboard.exe` (windows/amd64)
 - Double-click it (or run from a terminal) — the dashboard opens in your
-  browser, identical to `go run ./cmd/dashboard`
+  browser
 - The binary is unsigned, so first run trips the OS warning:
   macOS Gatekeeper — right-click → Open, or
   `xattr -d com.apple.quarantine <file>`; Windows SmartScreen —
@@ -277,7 +275,7 @@ IDE, and desktop rollouts from `CODEX_HOME` (default `~/.codex`; can be changed 
 Settings → data sources), read-only:
 
 ```sh
-go run ./cmd/dashboard --provider codex   # Codex sessions only
+ai-sessions-dashboard --provider codex   # Codex sessions only
 CODEX_HOME=/path/to/.codex ./dist/dashboard-lin-x64
 ```
 
@@ -304,7 +302,7 @@ CLI data from `COPILOT_HOME` (default `~/.copilot`; can be changed in Settings �
 sources), read-only:
 
 ```sh
-go run ./cmd/dashboard --provider copilot   # Copilot sessions only
+ai-sessions-dashboard --provider copilot   # Copilot sessions only
 COPILOT_HOME=/path/to/.copilot ./dist/dashboard-lin-x64
 ```
 

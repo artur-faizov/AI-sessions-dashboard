@@ -90,6 +90,13 @@
         }
 
         /* first item of the header row, on the left */
+        #updbtn {
+            flex: none;
+            margin-left: 6px;
+            color: #9ece6a;
+            border-color: #9ece6a
+        }
+
         .ver {
             flex: none;
             font-size: 12px;
@@ -866,14 +873,6 @@
             align-items: center
         }
 
-        #recbox.off {
-            opacity: .4
-        }
-
-        #recbox.off, #recbox.off input {
-            cursor: pointer
-        }
-
         #spanlabel {
             color: var(--dim);
             font-size: 13px
@@ -963,6 +962,17 @@
             pointer-events: none
         }
 
+        #spansess {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            box-sizing: border-box;
+            background: rgba(229, 72, 77, .28);
+            border: 0 solid #ff3b41;
+            border-width: 0 2px;
+            pointer-events: none
+        }
+
         #spansel {
             position: absolute;
             top: 0;
@@ -970,23 +980,8 @@
             background: rgba(122, 162, 247, .16);
             border: 1px solid var(--acc);
             border-width: 0 2px;
+            box-sizing: border-box;
             cursor: grab
-        }
-
-        #spansel.dim {
-            background: rgba(122, 162, 247, .06);
-            border-color: rgba(122, 162, 247, .45)
-        }
-
-        #spanrec {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            min-width: 3px;
-            background: rgba(122, 162, 247, .3);
-            border: 0 solid var(--acc);
-            border-width: 0 2px;
-            pointer-events: none
         }
 
         #spanhist.hassess path:not(.sess) {
@@ -2500,11 +2495,12 @@
     <symbol id="seg-sub" viewBox="0 0 24 24"><path d="M12 2.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="2.3" r="1.3" fill="currentColor"/><rect x="4" y="6" width="16" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="11.5" r="1.6" fill="currentColor"/><circle cx="15" cy="11.5" r="1.6" fill="currentColor"/><path d="M9.5 15h5M1.5 10.5v3M22.5 10.5v3M8 18v3.5M16 18v3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
 </defs></svg>
 <header>
-    <span id="version" class="ver" title="dashboard version">v{{VERSION}}</span>
+    <span id="version" class="ver" title="dashboard version">v{{VERSION}}</span><button type="button" class="fbtn" id="updbtn" hidden></button>
     <div class="hgrp center" id="grp-hl"><label class="hlbox" id="hlbox" title="rows with context above these values (in k tokens) are highlighted: warn — yellow, crit — red"><span id="hllabel">highlight context size</span><i class="hlsq warn"></i><input type="number" id="hlwarn" value="100" min="0" title="warning threshold: rows with context above this value (in k tokens) are highlighted yellow"><i class="hlsq crit"></i><input type="number" id="hlcrit" value="120" min="0" title="critical threshold: rows with context above this value (in k tokens) are highlighted red"></label></div>
     <div class="hgrp right" id="grp-meta"><span class="alertgrp"><span id="alertlabel" class="dblabel">alerts:</span><button class="rbtn" id="sndbtn"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path class="on" d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path class="off" d="M11 6l4 4M15 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button class="rbtn" id="blinkbtn"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><path class="on" d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path class="off" d="M2 14L14 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></span><button class="fbtn" id="expbtn" onclick="expOpen()"></button><span class="gearwrap"><button class="rbtn" id="gearbtn" title="settings"><svg class="ricon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="gearmenu" id="gearmenu" hidden>
         <div class="mcol">
         <div class="grow"><span id="langsw" class="langsw" title="Language"></span></div>
+        <div class="grow"><label class="fchip" id="updchk"><input type="checkbox" id="updon"><span id="updonlbl">check for updates</span></label></div>
         <div class="sect" id="gearsound">alert sound</div>
         <div class="grow"><select id="sndsel"></select><button class="fbtn" id="sndplay">▶</button></div>
         <div class="grow"><span id="sndvollbl" class="sndcap">volume</span><input type="range" id="sndvol" min="5" max="100" step="5"><span id="sndvolv" class="sndcap"></span></div>
@@ -2542,7 +2538,7 @@
         <button class="fbtn" id="tree-fbtn" onclick="openTreeFilter()" title="session filter">extra filters</button></div>
         <div id="spanrow">
         <span id="spanlabel">period</span>
-        <div id="spanbar"><div id="spandays"></div><svg id="spanhist" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="spannow"></div><div id="spansel"><i class="l"></i><i class="r"></i></div><div id="spanrec" hidden></div></div>
+        <div id="spanbar"><div id="spandays"></div><svg id="spanhist" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="spannow"></div><div id="spansess" hidden></div><div id="spansel"><i class="l"></i><i class="r"></i></div></div>
         <span id="spannav"><button type="button" class="fbtn spanstep" id="spanprev">◀</button><span id="spanpre"></span><button type="button" class="fbtn spanstep" id="spannext">▶</button></span>
         <label class="hlbox fchip" id="recbox" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this."><input type="checkbox" id="reconly" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this."><svg class="ecg" viewBox="0 0 34 20" aria-hidden="true"><polyline points="0,10 10,10 12,12 14,2 16,14 18,10 34,10"/></svg><span id="reclabel" title="Keep in the tree only the sessions where the session or any of its subagents was updated within the selected time window (15 min by default); such sessions are shown with all their subagents. The AI calls list is never filtered by this.">recent</span><input type="range" id="recwin" min="0" max="1000" title="how far back counts as recent"><span id="recwintxt">15m</span></label>
         </div>
@@ -3319,11 +3315,22 @@
         saveSettings();
     });
 
+    // "recent" on: the period becomes the last REC.win minutes and follows now;
+    // off: back to today. Any other change of the period turns it off (setRecOff).
     document.querySelector('#reconly').addEventListener('change', e => {
-        REC.only = e.target.checked;
-        render();
-        saveSettings();
+        if (e.target.checked) {
+            REC.only = true;
+            render();
+            saveSettings();
+            beatsCheck();
+        } else setSpan(...periodRange('day', Date.now(), 0), 'day');
     });
+
+    function setRecOff() {
+        REC.only = false;
+        document.querySelector('#reconly').checked = false;
+        document.querySelector('#recbox').classList.remove('on');
+    }
 
     function recWinText(m) {
         const h = Math.floor(m / 60), r = m % 60;
@@ -3349,16 +3356,17 @@
 
     // The strip ends tomorrow at midnight; once the period leaves it, the strip
     // follows, keeping the period at its right edge (and at least as wide).
+    // The strip ends at now (nothing from the future), or at the end of the
+    // selected period's day when that is further back than the strip reaches.
     function spanView(now) {
-        const tomorrow = periodRange('day', now, 1)[0];
         const days = Math.max(SPAN_DAYS, Math.ceil((SPAN.to - SPAN.from) / 86400000 - 0.1));
         const back = t => {
             const d = new Date(t);
             d.setDate(d.getDate() - days);
             return d.getTime();
         };
-        let end = tomorrow;
-        if (SPAN.from < back(end)) end = Math.min(tomorrow, periodRange('day', SPAN.to - 1, 1)[0]);
+        let end = now;
+        if (SPAN.from < back(end)) end = Math.min(now, periodRange('day', SPAN.to - 1, 1)[0]);
         return [back(end), end];
     }
 
@@ -3380,19 +3388,11 @@
 
     function placeSpanSel(view) {
         const [vs, ve] = view, pct = t => (Math.min(ve, Math.max(vs, t)) - vs) / (ve - vs) * 100;
-        const el = document.querySelector('#spansel');
-        el.style.left = pct(SPAN.from) + '%';
-        el.style.width = (pct(SPAN.to) - pct(SPAN.from)) + '%';
-        // "recent" on: the list shows only its window, so that is what lights up
-        const now = NOW || Date.now(), rec = recOn(now), r = document.querySelector('#spanrec');
-        el.classList.toggle('dim', rec);
-        r.hidden = !rec;
-        if (rec) {
-            const [a, b] = ecgWindow(now);
-            r.style.left = pct(a) + '%';
-            r.style.width = (pct(b) - pct(a)) + '%';
-            r.title = spanText(a, b);
-        }
+        const el = document.querySelector('#spansel'), w = pct(SPAN.to) - pct(SPAN.from);
+        // at least as wide as its borders, grown leftwards so it always ends at SPAN.to
+        // (a 15 min "recent" window is under a pixel on the strip)
+        el.style.width = `max(${w}%, 6px)`;
+        el.style.left = `calc(${pct(SPAN.to)}% - max(${w}%, 6px))`;
     }
 
     function renderSpan(tree) {
@@ -3403,10 +3403,12 @@
         // too narrow for a number on every day: label only Mondays
         const allDays = document.querySelector('#spanbar').clientWidth / (len / 86400000) >= 13;
         let days = '';
-        for (let d = new Date(vs); d.getTime() < ve; ) {
+        // day cells from midnight, the first and the last (today) cut by the strip edges
+        for (let d = new Date(periodRange('day', vs, 0)[0]); d.getTime() < ve; ) {
             const t = d.getTime(), dow = d.getDay();
             d.setDate(d.getDate() + 1);
-            days += `<div class="${dow === 0 || dow === 6 ? 'we' : dow === 1 ? 'mon' : ''}" style="left:${pct(t)}%;width:${pct(d.getTime()) - pct(t)}%" title="${esc(new Date(t).toLocaleDateString(loc, {weekday: 'long', day: 'numeric', month: 'long'}))}">${allDays || dow === 1 ? new Date(t).getDate() : ''}</div>`;
+            const x0 = pct(Math.max(t, vs)), x1 = pct(Math.min(d.getTime(), ve));
+            days += `<div class="${dow === 0 || dow === 6 ? 'we' : dow === 1 ? 'mon' : ''}" style="left:${x0}%;width:${x1 - x0}%" title="${esc(new Date(t).toLocaleDateString(loc, {weekday: 'long', day: 'numeric', month: 'long'}))}">${allDays || dow === 1 ? new Date(t).getDate() : ''}</div>`;
         }
         document.querySelector('#spandays').innerHTML = days;
         const act = spanActivity(tree, vs, ve, HOUR_MS), mx = Math.sqrt(Math.max(1, ...act));
@@ -3418,22 +3420,26 @@
         const sp = spanSessPath(vs, ve), hist = document.querySelector('#spanhist');
         hist.innerHTML = `<path d="${p}L100 100Z"/>` + sp;
         hist.classList.toggle('hassess', !!sp);
+        // the selected session's whole run, first to last activity, in bright red
+        const ss = sel && find(TREE, sel), sb = document.querySelector('#spansess');
+        sb.hidden = !ss || !ss.created || ss.created >= ve || (ss.updated || ss.created) < vs;
+        if (!sb.hidden) {
+            const a = pct(Math.max(vs, ss.created)), b = pct(Math.min(ve, ss.updated || ss.created));
+            sb.style.width = `max(${b - a}%, 4px)`;
+            sb.style.left = `calc(${b}% - max(${b - a}%, 4px))`;
+            sb.title = spanText(ss.created, ss.updated || ss.created);
+        }
         document.querySelector('#spannow').style.left = pct(now) + '%';
         placeSpanSel(view);
         document.querySelector('#spansel').title = spanText(SPAN.from, SPAN.to);
         document.querySelector('#spannext').disabled = SPAN.to > now;
-        // "recent" counts back from now, so it only applies while the period holds now
-        document.querySelector('#recbox').classList.toggle('off', !spanHasNow(now));
         document.querySelectorAll('#spanpre .fbtn').forEach(b => b.classList.toggle('on', b.dataset.scale === SPAN.scale));
     }
 
-    const spanHasNow = now => SPAN.from <= now && now < SPAN.to;
-    const recOn = now => REC.only && spanHasNow(now);
-
-    // The time window the session EKGs draw: the last REC.win minutes while the
-    // period holds now, else the whole period — so a past day shows its own calls.
+    // The time window the session EKGs draw: the selected period up to now
+    // (with "recent" on that is the last REC.win minutes).
     function ecgWindow(now) {
-        return spanHasNow(now) ? [now - REC.win * 60 * 1000, now] : [SPAN.from, Math.min(SPAN.to, now)];
+        return REC.only ? [now - REC.win * 60 * 1000, now] : [SPAN.from, Math.min(SPAN.to, now)];
     }
 
     // The selected session's calls per hour as a bright red step line over the
@@ -3469,12 +3475,14 @@
     }
 
     function resolveSpan(now) {
-        if (SPAN.scale && SPAN.live) [SPAN.from, SPAN.to] = periodRange(SPAN.scale, now, 0);
+        if (REC.only) SPAN = {scale: null, live: false, from: now - REC.win * 60 * 1000, to: now + 1};
+        else if (SPAN.scale && SPAN.live) [SPAN.from, SPAN.to] = periodRange(SPAN.scale, now, 0);
         else if (!SPAN.from) [SPAN.from, SPAN.to] = periodRange('day', now, 0);
     }
 
     function setSpan(from, to, scale) {
         const now = Date.now();
+        setRecOff();
         SPAN = {scale: scale || null, live: !!scale && from <= now && now < to, from, to};
         render();
         saveSettings();
@@ -3497,20 +3505,6 @@
             `<button type="button" class="fbtn" data-scale="${k}" title="${esc(tr('span.scale.title'))}">${esc(tr(key))}</button>`).join('');
     }
 
-    // greyed-out "recent": the first press jumps to today instead of editing it
-    let recJump = false;
-    document.querySelector('#recbox').addEventListener('pointerdown', e => {
-        if (!e.currentTarget.classList.contains('off')) return;
-        e.preventDefault();
-        recJump = true;
-        setSpan(...periodRange('day', Date.now(), 0), 'day');
-    }, true);
-    document.querySelector('#recbox').addEventListener('click', e => {
-        if (!recJump) return;
-        recJump = false;
-        e.preventDefault();
-        e.stopPropagation();
-    }, true);
     document.querySelector('#spanprev').addEventListener('click', () => stepSpan(-1));
     document.querySelector('#spannext').addEventListener('click', () => stepSpan(1));
     document.querySelector('#spanpre').addEventListener('click', e => {
@@ -3555,6 +3549,7 @@
         }
         if (from === d.from && to === d.to) return;
         d.moved = true;
+        setRecOff();
         SPAN = {scale: null, live: false, from, to};
         placeSpanSel(d.view);
         if (!spanRaf) spanRaf = requestAnimationFrame(() => {
@@ -3881,7 +3876,7 @@
             && (!hotFilterActive() || treeHotVisible(s, HOT.warn, HOT.crit))
             && (!CHK.only || treeCheckedVisible(s, CHK.marked)));
         const roots = sorted(filtered.filter(s => treeSpanVisible(s, SPAN.from, SPAN.to)
-            && (!REC.only || !spanHasNow(NOW) || treeRecentVisible(s, NOW - REC.win * 60 * 1000))));
+            && (!REC.only || treeRecentVisible(s, NOW - REC.win * 60 * 1000))));
         const HEARTS = heartSizes(roots);
         let mc = 0, mt = 0, mm = 0;
         (function scan(ns) {
@@ -5159,7 +5154,77 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         syncAlertBtns();
         buildSoundPicker();
         buildLangSwitcher();
+        syncUpd();
     }
+
+    // Updates: the server checks GitHub's latest release (only when asked, so
+    // turning the check off sends nothing) and can install it and restart.
+    const UPD_KEY = 'aisd.updcheck';
+    const UPD = {on: (() => { try { return localStorage.getItem(UPD_KEY) !== '0'; } catch (e) { return true; } })(), info: null, busy: false};
+
+    async function checkUpdate() {
+        if (UPD.on) try {
+            UPD.info = await (await fetch('/api/update')).json();
+        } catch (e) { /* offline — try again later */ }
+        syncUpd();
+    }
+
+    function syncUpd() {
+        const b = document.querySelector('#updbtn'), i = UPD.info;
+        document.querySelector('#updon').checked = UPD.on;
+        document.querySelector('#updonlbl').textContent = tr('upd.check');
+        document.querySelector('#updchk').title = tr('upd.check.title');
+        b.hidden = !UPD.on || !i || !i.newer;
+        if (b.hidden) return;
+        b.disabled = UPD.busy;
+        b.textContent = UPD.busy ? tr('upd.busy') : tr('upd.btn', {v: i.latest});
+        b.title = i.canAuto ? tr('upd.title', {v: i.latest}) : i.hint === 'plugin' ? tr('upd.plugin')
+            : i.hint ? tr('upd.cmd', {cmd: i.hint}) : tr('upd.page');
+    }
+
+    document.querySelector('#updon').addEventListener('change', e => {
+        UPD.on = e.target.checked;
+        try { localStorage.setItem(UPD_KEY, UPD.on ? '1' : '0'); } catch (err) { /* ignore */ }
+        checkUpdate();
+    });
+
+    document.querySelector('#updbtn').addEventListener('click', async () => {
+        const i = UPD.info;
+        if (!i) return;
+        if (!i.canAuto) {
+            if (i.hint === 'plugin') return alert(tr('upd.plugin'));
+            if (i.hint) {
+                try { await navigator.clipboard.writeText(i.hint); } catch (e) { /* ignore */ }
+                return alert(tr('upd.cmd', {cmd: i.hint}));
+            }
+            return void window.open(i.page, '_blank');
+        }
+        if (!confirm(tr('upd.confirm', {v: i.latest}))) return;
+        UPD.busy = true;
+        syncUpd();
+        try {
+            const r = await fetch('/api/update/install', {method: 'POST', headers: {'X-Dashboard': '1'}});
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(j.error || r.statusText);
+        } catch (e) {
+            UPD.busy = false;
+            syncUpd();
+            return alert(tr('upd.failed', {err: e.message}));
+        }
+        // the server restarts on the same port: reload once the new version answers
+        const t0 = Date.now();
+        (async function wait() {
+            try {
+                const j = await (await fetch('/api/update?' + Date.now())).json();
+                if (j.current === i.latest) return location.reload();
+            } catch (e) { /* restarting */ }
+            if (Date.now() - t0 < 120000) setTimeout(wait, 1000);
+            else location.reload();
+        })();
+    });
+
+    checkUpdate();
+    setInterval(checkUpdate, 6 * 3600 * 1000);
 
     function applyLang() {
         applyLangStatic();

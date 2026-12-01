@@ -33,7 +33,7 @@ endif
 
 LDFLAGS := -trimpath -ldflags "-s -w"
 
-.PHONY: build build-all idea-plugin mac-app mac-app-install test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
+.PHONY: build build-all idea-plugin mac-app mac-app-zip mac-app-install test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
 
 build:
 	@mkdir -p $(DIST)
@@ -59,11 +59,15 @@ idea-plugin: build-all
 mac-app: build
 	@bash scripts/macos-app.sh $(HOST_OUT) $(DIST)
 
+# Zipped .app for the release and the Homebrew cask: dist/ai-sessions-dashboard-mac.zip
+mac-app-zip: mac-app
+	cd $(DIST) && rm -f ai-sessions-dashboard-mac.zip && ditto -c -k --keepParent "AI Sessions Dashboard.app" ai-sessions-dashboard-mac.zip
+
 mac-app-install: mac-app
 	@mkdir -p $(HOME)/Applications
-	rm -rf $(HOME)/Applications/TokenMonitor.app
-	cp -R $(DIST)/TokenMonitor.app $(HOME)/Applications/
-	@echo "Installed ~/Applications/TokenMonitor.app — drag it to the Dock"
+	rm -rf "$(HOME)/Applications/AI Sessions Dashboard.app"
+	cp -R "$(DIST)/AI Sessions Dashboard.app" $(HOME)/Applications/
+	@echo "Installed ~/Applications/AI Sessions Dashboard.app — drag it to the Dock"
 
 test:
 	$(GO) test ./...

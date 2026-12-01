@@ -37,3 +37,18 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
             dist/dashboard-mac-darwin dist/dashboard-lin-x64 dist/dashboard-lin-arm64 dist/dashboard.exe \
             idea-plugin/build/distributions/ai-sessions-dashboard-*.zip
+
+  # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask.
+  mac-app:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: VERSION="${GITHUB_REF_NAME#v}" make mac-app-zip
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/ai-sessions-dashboard-mac.zip

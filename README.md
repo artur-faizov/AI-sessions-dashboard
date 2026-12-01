@@ -20,28 +20,34 @@ tokens spent and estimated cost.
 
 ## Install
 
-**Standalone** — download the binary for your OS from the
-[latest release](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest) and run it:
+**macOS (Apple Silicon) and Linux** — with [Homebrew](https://brew.sh):
 
 ```bash
-# macOS (Apple Silicon); for Linux use dashboard-lin-x64 or dashboard-lin-arm64
+brew install artur-faizov/tap/ai-sessions-dashboard
+ai-sessions-dashboard
+```
+
+`brew upgrade` picks up new releases.
+
+**Windows** — download
+[dashboard.exe](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/dashboard.exe)
+and run it. If SmartScreen warns, click *More info* → *Run anyway*.
+
+**Without Homebrew** — download the binary for your OS from the
+[latest release](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest)
+(`dashboard-mac-darwin`, `dashboard-lin-x64`, `dashboard-lin-arm64`), make it executable
+and run it:
+
+```bash
 curl -L -o dashboard https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/dashboard-mac-darwin
 chmod +x dashboard
 ./dashboard
 ```
 
-On Windows download and run `dashboard.exe`.
-
 **JetBrains IDE** (IntelliJ IDEA, PyCharm, GoLand, … 2023.3+) — Settings → Plugins →
 Marketplace → search for
 [AI Sessions Dashboard](https://plugins.jetbrains.com/plugin/35961-ai-sessions-dashboard),
 then open the *AI Sessions* tool window on the right.
-
-**From source** (Go 1.26+):
-
-```bash
-go run ./cmd/dashboard
-```
 
 ## Usage
 

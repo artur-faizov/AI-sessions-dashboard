@@ -75,6 +75,10 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		s.getDB(w)
 		return
 	}
+	if path == "/api/update" {
+		s.handleUpdate(w, r)
+		return
+	}
 	if path == "/api/tree" {
 		if len(s.available()) == 0 {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db_not_found"})
@@ -217,6 +221,14 @@ func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.postExport(w, r)
 	case "/api/db":
 		s.postDB(w, r)
+	case "/api/update/install":
+		// a custom header needs a CORS preflight, which this server never grants,
+		// so other web pages can't trigger an install
+		if r.Header.Get("X-Dashboard") != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		s.handleUpdateInstall(w, r)
 	default:
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 	}

@@ -10,12 +10,13 @@
 # this: macOS kills the server when the script exits, and if the script stays
 # running instead, Dock clicks and Quit are ignored. The binary is copied
 # into the bundle, so the .app is self-contained. Output goes to
-# ~/Library/Logs/TokenMonitor.log.
+# ~/Library/Logs/AISessionsDashboard.log. Version comes from $VERSION (optional).
 set -euo pipefail
 
 bin=${1:?usage: macos-app.sh <binary> <out-dir>}
 out=${2:?usage: macos-app.sh <binary> <out-dir>}
-app="$out/TokenMonitor.app"
+app="$out/AI Sessions Dashboard.app"
+here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -44,7 +45,7 @@ EOF
 cat > "$tmp/ctl.sh" <<'EOF'
 #!/bin/zsh
 bin="${0:A:h}/dashboard"
-log=~/Library/Logs/TokenMonitor.log
+log=~/Library/Logs/AISessionsDashboard.log
 case $1 in
   open)
     if pgrep -qf "^$bin"; then
@@ -64,8 +65,16 @@ osacompile -s -o "$app" "$tmp/main.applescript"
 cp "$tmp/ctl.sh" "$app/Contents/Resources/ctl.sh"
 cp "$bin" "$app/Contents/Resources/dashboard"
 chmod +x "$app/Contents/Resources/ctl.sh" "$app/Contents/Resources/dashboard"
-plutil -replace CFBundleName -string TokenMonitor "$app/Contents/Info.plist"
-plutil -replace CFBundleIdentifier -string local.tokenmonitor.dashboard "$app/Contents/Info.plist"
+plist="$app/Contents/Info.plist"
+plutil -replace CFBundleName -string "AI Sessions Dashboard" "$plist"
+plutil -replace CFBundleIdentifier -string io.github.artur-faizov.ai-sessions-dashboard "$plist"
+if [ -n "${VERSION:-}" ]; then
+  plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"
+  plutil -replace CFBundleVersion -string "$VERSION" "$plist"
+fi
+cp "$here/AppIcon.icns" "$app/Contents/Resources/applet.icns"
+rm -f "$app/Contents/Resources/Assets.car"
+plutil -remove CFBundleIconName "$plist" 2>/dev/null || true
 # Re-sign ad hoc: the files added above invalidate osacompile's signature.
 codesign --force --deep -s - "$app" 2>/dev/null
 
