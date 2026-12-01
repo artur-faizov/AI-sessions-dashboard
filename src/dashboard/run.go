@@ -15,7 +15,7 @@ import (
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
-const Version = "3.2.4"
+const Version = "3.2.5"
 
 const defaultPort = 8787
 

@@ -20,7 +20,14 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.2.4</b></p>
+  <change-notes><![CDATA[<p><b>3.2.5</b></p>
+    <ul>
+      <li>Timeline: with "recent" on, the strip highlights the recent window instead of the whole period</li>
+      <li>Session EKGs show the calls of the selected period, past days included</li>
+      <li>The selected session's calls are drawn as a bold red line on the timeline</li>
+      <li>opencode: reads the 2.x database layout as well</li>
+    </ul>
+    <p><b>3.2.4</b></p>
     <ul>
       <li>Claude Code: time when Claude Code has not written a call to the transcript yet shows as AI time on the chart instead of unknown</li>
       <li>Version moved from the settings menu to the top-left corner</li>
