@@ -259,6 +259,19 @@ node carries `prov`, and the per-session endpoints (`/api/calls/`, `/api/prompt/
 `/api/trigger/`, `/api/context/`, `/api/export`) route by that prefix. Favourites and
 local names saved under the old bare ids are moved to the qualified ids on first load.
 
+The API guide for AI agents and scripts is `src/api.md`, served at `/api/help`
+(also `/api`, `/llms.txt`, and `/` when the request's `Accept` lacks `text/html`);
+the page points to it via `<link rel="help">`, a `Link` header and a hidden note.
+Keep it in sync when an endpoint changes. `GET /api/session/<id>` finds one
+session or subagent by qualified or bare id and returns `{session, path}`.
+
+Token prices (Settings ⚙) are stored in `<user config dir>/ai-sessions-dashboard/prices.json`
+(`~/Library/Application Support/…` on macOS, `~/.config/…` on Linux, `%AppData%\…` on
+Windows) and served by `GET/POST /api/prices`, so an agent can change them; the page
+re-reads them when the `X-Prices-Ver` header of `/api/tree` changes, pushes its own edits,
+and keeps a localStorage copy as the fallback. Defaults live in both `COST_DEF`
+(index.html) and `defaultPrices` (prices.go).
+
 `GET /api/db` lists one entry per provider (`sources`: `provider`, `path`, `default`,
 `found`, `error`, `candidates`, `switchable`, `enabled`) for the Settings rows;
 `POST /api/db` takes `{"provider", "path"}`, `{"provider", "reset": true}` or

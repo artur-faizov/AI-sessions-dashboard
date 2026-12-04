@@ -292,7 +292,15 @@ func TestProviderIconsServed(t *testing.T) {
 
 func TestRootPageServesHTMLWithVersion(t *testing.T) {
 	srv := apiServer(t)
-	r, body := httpGetRaw(t, srv.URL+"/")
+	req, _ := http.NewRequest("GET", srv.URL+"/", nil)
+	req.Header.Set("Accept", "text/html") // what browsers send; other clients get the API guide
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	body := string(b)
 	if r.StatusCode != 200 {
 		t.Fatalf("status %d", r.StatusCode)
 	}
@@ -418,5 +426,122 @@ func TestDevModeServesFromDisk(t *testing.T) {
 	}
 	if got := loadI18n(true); got != "dev i18n" {
 		t.Fatalf("i18n %q", got)
+	}
+}
+
+func TestAPIHelpServedToAgentsAndPageToBrowsers(t *testing.T) {
+	srv := apiServer(t)
+	for _, p := range []string{"/api/help", "/api", "/llms.txt", "/"} {
+		r, body := httpGetRaw(t, srv.URL+p)
+		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") ||
+			!strings.Contains(body, "/api/session/") {
+			t.Fatalf("%s: %d %q", p, r.StatusCode, r.Header.Get("Content-Type"))
+		}
+	}
+	req, _ := http.NewRequest("GET", srv.URL+"/", nil)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(b), `href="/api/help"`) ||
+		!strings.Contains(r.Header.Get("Link"), "/api/help") {
+		t.Fatalf("browser did not get the page with the help hint")
+	}
+}
+
+func TestAPISessionFindsChildByQualifiedAndBareID(t *testing.T) {
+	child := &provider.SessionNode{ID: "kid"}
+	root := &provider.SessionNode{ID: "root", Children: []*provider.SessionNode{child}}
+	nodes := qualifiedTree("alpha", []*provider.SessionNode{root})
+	for _, id := range []string{"alpha:kid", "kid"} {
+		n, path := findNode(nodes, id, nil)
+		if n == nil || n.ID != "alpha:kid" || len(path) != 1 || path[0] != "alpha:root" {
+			t.Fatalf("%s: %v %v", id, n, path)
+		}
+	}
+	if n, _ := findNode(nodes, "nope", nil); n != nil {
+		t.Fatal("found a missing id")
+	}
+	if code, _ := httpGet(t, apiServer(t).URL+"/api/session/nope"); code != 404 {
+		t.Fatalf("missing session: %d", code)
+	}
+}
+
+func pricesServer(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	s := newServer(false, []provider.Provider{newLenient("alpha", "/data/alpha.db")})
+	s.prices.path = filepath.Join(t.TempDir(), "cfg", "prices.json")
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	return srv, s.prices.path
+}
+
+func TestPricesDefaultsThenMergeThenReset(t *testing.T) {
+	srv, path := pricesServer(t)
+	_, j := httpGet(t, srv.URL+"/api/prices")
+	if j["saved"] != false || j["cost"].(map[string]any)["in"].(map[string]any)["price"] != 4.0 {
+		t.Fatalf("defaults: %v", j)
+	}
+	code, j := httpPost(t, srv.URL+"/api/prices", `{"cost":{"in":{"price":3},"cr":{"on":false}},"mcost":{"m1":{"out":25},"m2":{"in":1}}}`)
+	if code != 200 || j["ok"] != true {
+		t.Fatalf("post: %d %v", code, j)
+	}
+	code, j = httpPost(t, srv.URL+"/api/prices", `{"mcost":{"m2":null,"m1":{"in":5}}}`)
+	if code != 200 {
+		t.Fatalf("merge: %d %v", code, j)
+	}
+	_, j = httpGet(t, srv.URL+"/api/prices")
+	cost, mcost := j["cost"].(map[string]any), j["mcost"].(map[string]any)
+	if j["saved"] != true || cost["in"].(map[string]any)["price"] != 3.0 || cost["cr"].(map[string]any)["on"] != false ||
+		cost["out"].(map[string]any)["price"] != 20.0 {
+		t.Fatalf("cost: %v", cost)
+	}
+	if _, ok := mcost["m2"]; ok || mcost["m1"].(map[string]any)["out"] != 25.0 || mcost["m1"].(map[string]any)["in"] != 5.0 {
+		t.Fatalf("mcost: %v", mcost)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("prices file not written")
+	}
+	r, _ := httpGetRaw(t, srv.URL+"/api/tree")
+	if r.Header.Get("X-Prices-Ver") != j["ver"] {
+		t.Fatalf("tree ver %q, prices ver %v", r.Header.Get("X-Prices-Ver"), j["ver"])
+	}
+	httpPost(t, srv.URL+"/api/prices", `{"reset":true}`)
+	_, j = httpGet(t, srv.URL+"/api/prices")
+	if len(j["mcost"].(map[string]any)) != 0 || j["cost"].(map[string]any)["in"].(map[string]any)["price"] != 4.0 {
+		t.Fatalf("reset: %v", j)
+	}
+}
+
+func TestPricesReplaceAndValidation(t *testing.T) {
+	srv, _ := pricesServer(t)
+	httpPost(t, srv.URL+"/api/prices", `{"mcost":{"a":{"in":1},"b":{"in":2}}}`)
+	httpPost(t, srv.URL+"/api/prices", `{"replace":true,"mcost":{"c":{"in":3}}}`)
+	_, j := httpGet(t, srv.URL+"/api/prices")
+	if m := j["mcost"].(map[string]any); len(m) != 1 || m["c"] == nil {
+		t.Fatalf("replace: %v", m)
+	}
+	for _, b := range []string{`{"cost":{"zzz":{"price":1}}}`, `{"cost":{"in":{"price":-1}}}`, `{"mcost":{"a":{"zzz":1}}}`, `not json`} {
+		if code, _ := httpPost(t, srv.URL+"/api/prices", b); code != 400 {
+			t.Fatalf("%s: %d", b, code)
+		}
+	}
+	r, err := http.Post(srv.URL+"/api/prices", "text/plain", strings.NewReader(`{"reset":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("non-JSON content type: %d", r.StatusCode)
+	}
+}
+
+func TestPricesWithoutStorageFailsSoftly(t *testing.T) {
+	srv := apiServer(t)
+	if code, _ := httpPost(t, srv.URL+"/api/prices", `{"reset":true}`); code != 503 {
+		t.Fatalf("no storage: %d", code)
 	}
 }

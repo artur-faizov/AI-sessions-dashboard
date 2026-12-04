@@ -19,6 +19,8 @@ type server struct {
 
 	mu  sync.RWMutex
 	off map[string]bool // providers switched off in the settings
+
+	prices priceStore // token prices shared by the page and API clients
 }
 
 func newServer(dev bool, providers []provider.Provider) *server {
@@ -67,6 +69,24 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	// the API guide for AI agents and scripts; "/" serves it too to any client
+	// that does not ask for HTML (curl, fetch tools), browsers get the page
+	if path == "/api/help" || path == "/api" || path == "/api/" || path == "/llms.txt" ||
+		(path == "/" && !strings.Contains(r.Header.Get("Accept"), "text/html")) {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(loadHelp(s.dev)))
+		return
+	}
+	if strings.HasPrefix(path, "/api/session/") {
+		s.getSession(w, r, strings.TrimPrefix(path, "/api/session/"))
+		return
+	}
+	if path == "/api/prices" {
+		s.getPrices(w)
+		return
+	}
 	if path == "/api/browse" {
 		s.getBrowse(w, r)
 		return
@@ -80,6 +100,9 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/api/tree" {
+		// lets an open page notice prices changed through the API
+		_, _, ver := s.prices.load()
+		w.Header().Set("X-Prices-Ver", ver)
 		if len(s.available()) == 0 {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db_not_found"})
 			return
@@ -129,6 +152,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write(b)
 	case path == "/":
+		w.Header().Set("Link", `</api/help>; rel="help"; type="text/markdown"`)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
@@ -149,7 +173,7 @@ func (s *server) getByID(w http.ResponseWriter, path string) {
 		}
 	}
 	if kind == "" {
-		http.Error(w, "404 Not Found", http.StatusNotFound)
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown endpoint, see /api/help"})
 		return
 	}
 	p, raw := s.route(id)
@@ -215,12 +239,53 @@ func (s *server) getByID(w http.ResponseWriter, path string) {
 	}
 }
 
+// getSession serves one tree node by id (qualified, or bare to search every
+// provider) with the ids of its ancestors, root first.
+func (s *server) getSession(w http.ResponseWriter, r *http.Request, id string) {
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "session id required, see /api/help"})
+		return
+	}
+	nodes, err := s.mergedTree(time.Now().UnixMilli(), provider.DefaultBeatsFrom(time.Now().UnixMilli()))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	n, path := findNode(nodes, id, nil)
+	if n == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "session not found: " + id})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": n, "path": path})
+}
+
+// findNode returns the node whose id is id, or whose own id (after the
+// provider prefix) is id, and the ids of its ancestors.
+func findNode(nodes []*provider.SessionNode, id string, anc []string) (*provider.SessionNode, []string) {
+	for _, n := range nodes {
+		if n.ID == id || strings.TrimPrefix(n.ID, n.Prov+idSep) == id {
+			return n, append([]string{}, anc...)
+		}
+		if f, p := findNode(n.Children, id, append(anc, n.ID)); f != nil {
+			return f, p
+		}
+	}
+	return nil, nil
+}
+
 func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/export":
 		s.postExport(w, r)
 	case "/api/db":
 		s.postDB(w, r)
+	case "/api/prices":
+		// JSON only: a cross-site form can't send it without a CORS preflight
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "content type must be application/json"})
+			return
+		}
+		s.postPrices(w, r)
 	case "/api/update/install":
 		// a custom header needs a CORS preflight, which this server never grants,
 		// so other web pages can't trigger an install

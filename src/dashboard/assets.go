@@ -18,6 +18,16 @@ func loadPage(dev bool) string {
 	return strings.ReplaceAll(s, "{{VERSION}}", Version)
 }
 
+// loadHelp returns the API guide (src/api.md).
+func loadHelp(dev bool) string {
+	if dev {
+		if b, err := os.ReadFile("src/api.md"); err == nil {
+			return string(b)
+		}
+	}
+	return webui.APIHelp()
+}
+
 // loadI18n returns the i18n script source.
 func loadI18n(dev bool) string {
 	if dev {

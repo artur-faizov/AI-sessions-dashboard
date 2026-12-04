@@ -3,6 +3,8 @@
 <head>
     <meta charset="utf-8">
     <title>Token Usage</title>
+    <meta name="description" content="AI agents and scripts: this page is a JS app. Read the JSON API instead; its guide (all endpoints, how to find a session or subagent by id) is at /api/help">
+    <link rel="help" type="text/markdown" href="/api/help">
     <style>
         :root {
             --bg: #14161a;
@@ -16,6 +18,16 @@
 
         * {
             box-sizing: border-box
+        }
+
+        /* read by HTML-to-text tools, never shown */
+        .ai-hint {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap
         }
 
         body {
@@ -2483,6 +2495,8 @@
     </style>
 </head>
 <body>
+<!-- AI agents: this page is a JS app, its data is a JSON API. Read GET /api/help (markdown) for every endpoint and how to find a session or subagent by id. -->
+<p class="ai-hint">AI agents and scripts: read <a href="/api/help">/api/help</a> — the full JSON API guide (every endpoint, how to find a session or subagent by id). Do not parse this page.</p>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
     <symbol id="hum-text" viewBox="0 0 24 24"><circle cx="8" cy="7.6" r="4.1" fill="#1976d2"/><path d="M11.6 6.2l3 1.5-3 1.5z" fill="#1976d2"/><path d="M1 21c0-3.9 3.1-7 7-7s7 3.1 7 7z" fill="#1976d2"/><path d="M16 6.7a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/><path d="M18.7 4.8a7.2 7.2 0 0 1 0 11.4" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="hum-question" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><circle cx="8" cy="7.6" r="4.1" fill="#1976d2"/><path d="M11.6 6.2l3 1.5-3 1.5z" fill="#1976d2"/><path d="M1 21c0-3.9 3.1-7 7-7s7 3.1 7 7z" fill="#1976d2"/><path d="M16 6.7a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/><path d="M18.7 4.8a7.2 7.2 0 0 1 0 11.4" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/></g></symbol>
@@ -3726,6 +3740,49 @@
         render();
         refreshCalls();
         saveSettings();
+        pushPrices();
+    }
+
+    // Prices are shared with the server (a file in the user's config dir) so
+    // AI agents and scripts can change them via /api/prices; localStorage stays
+    // the fallback when the server can't store them.
+    const PRICES = {ver: null, timer: null, pending: false};
+
+    function pushPrices() {
+        PRICES.pending = true;
+        clearTimeout(PRICES.timer);
+        PRICES.timer = setTimeout(async () => {
+            try {
+                const r = await fetch('/api/prices', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({replace: true, cost: COST, mcost: MCOST})});
+                const j = await r.json();
+                if (j && j.ok) PRICES.ver = j.ver;
+            } catch (e) { /* server storage unavailable — localStorage keeps them */ }
+            PRICES.pending = false;
+        }, 400);
+    }
+
+    // pullPrices takes the server's prices when it has them; on first run it
+    // hands the server what this browser has saved so far.
+    async function pullPrices() {
+        let j;
+        try { j = await (await fetch('/api/prices')).json(); } catch (e) { return; }
+        if (!j || PRICES.pending) return;
+        if (!j.saved) {
+            PRICES.ver = j.ver;
+            if (JSON.stringify(COST) !== JSON.stringify(COST_DEF) || Object.keys(MCOST).length) pushPrices();
+            return;
+        }
+        PRICES.ver = j.ver;
+        const c = mergeCost(j.cost);
+        Object.keys(COST).forEach(k => delete COST[k]);
+        Object.assign(COST, c);
+        MCOST = mergeMCost(j.mcost);
+        saveSettings();
+        syncGearInputs();
+        if (!document.querySelector('#gearmenu').hidden) buildGearModels();
+        render();
+        refreshCalls();
     }
 
     document.querySelector('#gearbtn').addEventListener('click', gearToggle);
@@ -5557,6 +5614,8 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             const need = beatsNeed();
             const r = await fetch('/api/tree?beats=' + need);
             const j = await r.json();
+            const pv = r.headers && r.headers.get('X-Prices-Ver');
+            if (pv && pv !== PRICES.ver && !PRICES.pending) await pullPrices();
             if (j && j.error === 'db_not_found') {
                 TREE = [];
                 computeOrder();

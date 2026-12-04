@@ -8,6 +8,9 @@ import (
 //go:embed index.html
 var indexHTML string
 
+//go:embed api.md
+var apiMD string
+
 //go:embed i18n.js
 var i18nJS string
 
@@ -19,6 +22,9 @@ var icons embed.FS
 
 // IndexHTML returns the raw embedded dashboard HTML.
 func IndexHTML() string { return indexHTML }
+
+// APIHelp returns the embedded API guide for AI agents and scripts.
+func APIHelp() string { return apiMD }
 
 // I18nJS returns the raw embedded i18n script source.
 func I18nJS() string { return i18nJS }

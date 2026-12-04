@@ -1,0 +1,94 @@
+# AI Sessions Dashboard — HTTP API
+
+This page is for AI agents and scripts. The web page at `/` is a JS app; read
+the JSON endpoints below instead of parsing its HTML. Everything is local and
+read-only unless marked POST. Also served at `/api`, `/llms.txt`, and at `/`
+for any request whose `Accept` header does not include `text/html`.
+
+## Ids
+
+Session and message ids are qualified as `<provider>:<own id>`, e.g.
+`claude:1a48…`, `opencode:ses_…`, `codex:…`, `copilot:…`, `folder:…`.
+A dashboard link `http://HOST/#session=<id>` names a session: URL-decode the
+part after `session=` and use it with the endpoints below.
+
+## Find a session (also a subagent) by id
+
+`GET /api/session/<id>` — `{session, path}`: the session node (same shape as
+in `/api/tree`, children included) and the ids of its ancestors, root first.
+`<id>` may be qualified or bare (`1a48…`); a bare id is looked up in every
+provider. Subagents are child sessions: their ids also appear as `sub` in the
+`segs` of the parent's `/api/calls`. 404 when no such session is in the tree.
+
+## Endpoints
+
+- `GET /api/tree[?beats=<ms>]` — array of root sessions with nested
+  `children` (subagents). Node fields: `id`, `parent`, `title`, `agent`,
+  `model`, `dir` (project dir), `prov`, `created`/`updated` (ms epoch),
+  `active`, `state` (`busy`|`ask`|`perm`|`idle`, live sessions only), `dur`,
+  tokens `in`/`out`/`reason`/`cr` (cache read)/`cw` (cache write), `maxctx`,
+  `subtree` (token sums over the node and descendants), `bymodel`,
+  `beats` ([start,end] ms of each AI call; from `?beats=` on, default the
+  last ~day), `source`.
+- `GET /api/session/<id>` — one session, see above.
+- `GET /api/calls/<session id>` — `{calls, segs}`. `calls`: every AI call of
+  the session: `mid` (message id), `time`, `in`/`cr`/`cw`/`out`/`reason`,
+  `ctx` (context size), `hu` (human trigger: `text`|`question`|`approval`|
+  `image`|``), `ask`, `model`, `dur`, `end`. `segs` (when supported): spans
+  between calls, `kind` = `tool`|`human`|`sub`|`ai`, `start`, `end`, `mid`
+  (call that issued it), `name` (tool or subagent type), `sub` (subagent
+  session id), `input`, `output`, `err`, `run` (still running).
+- `GET /api/prompt/<session id>` — `{texts}`: the session's first prompt(s).
+- `GET /api/trigger/<message id>` — what preceded an AI call: `case`, `time`,
+  `parts` (text parts `{kind,text,cut}` and tool parts
+  `{kind,tool,status,input,output,cut_i,cut_o}`), `reply` (what the call
+  showed the human). Long texts are clipped (`cut`).
+- `GET /api/context/<message id>` — composition of the call's input context:
+  `{mid, ctx, items:[{kind,label,tokens,est,text,cut}]}`; 404 `not_available`
+  / `not_supported` when it cannot be told (only a session's first call).
+- `GET /api/prices` — token prices the page computes costs with, $ per 1M
+  tokens: `{cost:{in|out|reason|cw|cr:{on,price}}, mcost:{<model>:{<field>:
+  price}}, saved, ver}`. `cost` is the global price per token kind (`on`:
+  counted in costs or not); `mcost` overrides it per model (model names as in
+  the tree's `model`/`bymodel`). `saved: false` = defaults, nothing stored yet.
+- `GET /api/db` — data sources per provider (`provider`, `path`, `found`,
+  `enabled`, …).
+- `GET /api/update` — current/latest version info.
+- `GET /api/browse?path=<dir>` — sub-directories of a dir (folder picker).
+- POST `/api/export` — writes each listed **top-level** session, with all its
+  subagents, as one file into `dir` (existing files are never overwritten).
+  Body (`Content-Type: application/json` is required):
+  `{"ids":["claude:…"],"dir":"/abs/path","names":{"claude:…":"my title"}}`
+  (`names` optional: titles to store). Reply:
+  `{ok, dir, written:[ids], skipped:[ids already there], errors:[{id,error}]}`.
+  The folder is then shown by the `folder` provider.
+- POST `/api/db` (JSON) — change a provider's data source:
+  `{"provider","path"}` | `{"provider","reset":true}` |
+  `{"provider","enabled":bool}` (hide/show the provider in the tree).
+
+- POST `/api/prices` (JSON) — change prices; an open page picks the change up
+  within seconds. Only what you send changes:
+  `{"cost":{"in":{"price":3},"cr":{"on":false}}}`,
+  `{"mcost":{"claude-opus-5-5":{"in":5,"out":25},"old-model":null}}`
+  (`null` deletes an override; a field set to `null` deletes just that field),
+  `{"reset":true}` (back to defaults). Reply: the new prices, as GET.
+
+Examples:
+
+```sh
+curl -s localhost:PORT/api/session/claude:1a48…
+curl -s localhost:PORT/api/calls/claude:1a48…
+curl -s -X POST localhost:PORT/api/export -H 'Content-Type: application/json' \
+  -d '{"ids":["claude:1a48…"],"dir":"/tmp/sessions"}'
+curl -s -X POST localhost:PORT/api/prices -H 'Content-Type: application/json' \
+  -d '{"mcost":{"claude-opus-5-5":{"in":5,"out":25,"cr":0.5,"cw":6.25}}}'
+```
+
+Errors are JSON `{"error": …}`; `db_not_found` (503) means a provider's data
+is missing.
+
+## Typical flow
+
+1. `GET /api/session/<id from the link>` → node, `path`, `children`.
+2. `GET /api/calls/<id>` → calls and tool/subagent spans (`segs[].sub`).
+3. `GET /api/trigger/<mid>` / `GET /api/context/<mid>` for one call's details.
