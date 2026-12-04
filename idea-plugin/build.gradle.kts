@@ -75,7 +75,8 @@ val checkDashboardBinaries = tasks.register("checkDashboardBinaries") {
     }
 }
 
-tasks.prepareSandbox {
+// every sandbox (the plugin zip's and runIde's own) gets the binaries
+tasks.withType<org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask>().configureEach {
     dependsOn(checkDashboardBinaries)
     from(dashboardDist) {
         include(dashboardBinaries)
@@ -87,5 +88,13 @@ tasks.prepareSandbox {
 tasks.buildPlugin {
     filesMatching("**/bin/dashboard-*") {
         permissions { unix("rwxr-xr-x") }
+    }
+}
+
+// Provider icons for the native tool window: the web UI's SVGs, one source of truth.
+tasks.processResources {
+    from(layout.projectDirectory.dir("../src/icons")) {
+        include("*.svg")
+        into("icons/providers")
     }
 }

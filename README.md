@@ -61,7 +61,7 @@ shortcut; remove it in *Apps & features*. If SmartScreen warns, click *More info
 <summary><b>🧩 JetBrains IDE</b></summary>
 
 IntelliJ IDEA, PyCharm, GoLand, … 2023.3+: Settings → Plugins → Marketplace → search for
-*AI Sessions Dashboard*, then open the *AI Sessions* tool window on the right.
+*AI Sessions Dashboard*, then open the *AI Sessions* tool window (bottom).
 
 </details>
 
@@ -102,6 +102,37 @@ icon for prices, alert sounds and data sources.
 | GitHub Copilot CLI | `~/.copilot` (`COPILOT_HOME`) |
 
 Options: `PORT=9000` sets the port, `--provider claude,codex` shows only the named agents.
+
+### Claude Code status line
+
+See the session in the Claude Code terminal, without the browser: the dashboard binary
+has a `statusline` command for Claude Code's [status line](https://code.claude.com/docs/en/statusline).
+Add to `~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "ai-sessions-dashboard statusline",
+    "refreshInterval": 5
+  }
+}
+```
+
+It prints `ctx 84k/1M 8% · $3.42 · 5.5M tok · 1 subagent: 1 busy · dashboard ↗`: the
+live context, cost and tokens including subagents (at your dashboard prices), running
+subagents and their state, and a link to the session in the dashboard (Cmd/Ctrl+click,
+in terminals with OSC 8 links). Without a running dashboard it prints `dashboard off`.
+The dashboard must be running; `refreshInterval` keeps subagent states current while
+Claude waits.
+
+- Command: `ai-sessions-dashboard` (Homebrew, .deb);
+  `"/Applications/AI Sessions Dashboard.app/Contents/Resources/dashboard"` (macOS zip);
+  `%LOCALAPPDATA%\Programs\AI Sessions Dashboard\dashboard.exe` (Windows); or a release binary
+- Flags: `--url http://localhost:9000` (or env `AI_SESSIONS_URL`; default: finds it on
+  8787…8807), `--link=url|none`, `--no-color` (or `NO_COLOR`), `--timeout 300ms`
+- Optional skill: copy `claude-code/skills/ai-sessions` to `~/.claude/skills/`, then ask
+  `/ai-sessions what did my subagents cost?`
 
 ## Documentation
 

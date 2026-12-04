@@ -15,6 +15,10 @@ Opens http://localhost:8787 in your browser.
   automatically tries the next ports (8788, 8789, …) and says so
 - Custom database: `ai-sessions-dashboard --db /path/to/opencode.db` (or `DB_PATH=/path/to/opencode.db ai-sessions-dashboard`)
 - Show version: `ai-sessions-dashboard --version` (also displayed in the Settings panel, gear icon)
+- Claude Code status line: `"statusLine": {"type": "command", "command": "ai-sessions-dashboard statusline", "refreshInterval": 5}`
+  in `~/.claude/settings.json` — one line with context, cost incl. subagents, tokens, running
+  subagents and a dashboard link, read from the running dashboard (code: `claude-code/statusline`;
+  flags and install paths in the [README](../README.md#claude-code-status-line))
 - Press `Ctrl+C` to stop
 
 ### Database location
@@ -78,9 +82,15 @@ make mac-app-install  # macOS: also copy it to ~/Applications
 ### JetBrains IDE plugin
 
 `idea-plugin/` is the "AI Sessions Dashboard" plugin (IntelliJ IDEA, PyCharm, GoLand and
-other JetBrains IDEs, 2023.3+): an *AI Sessions* tool window on the right that shows this
-dashboard in the embedded browser (JCEF), with *Reload* and *Open in Browser* buttons
-(without JCEF only the latter works).
+other JetBrains IDEs, 2023.3+): an *AI Sessions* tool window (bottom by default) with two tabs.
+*Sessions* is native Swing on the server's JSON API (`SessionsPanel`, `Api`): a session tree
+table (provider icon, live state, model, context, tokens, cost, time) with search, *Active
+only*, a context menu (copy id, open in browser, export), the selected session's calls and
+the selected call's trigger and reply; it polls every 5 s and raises IDE notifications when
+an agent asks, needs a permission or finishes. Panes sit side by side when the window is
+wide and stacked when it is tall. *Dashboard* is the web page in JCEF (charts, timeline),
+loaded when first opened; *Reload* and *Open in Browser* are in the title bar.
+`./gradlew runIde` (JAVA_HOME can be an IDE's bundled `jbr`) starts a sandbox IDE with it.
 
 ```bash
 make idea-plugin   # make build-all, then idea-plugin/./gradlew buildPlugin
@@ -436,6 +446,8 @@ To add a provider:
   OpenTelemetry file export (`otel.go`)
 - `src/provider/codex/` — Codex provider: parses local CLI, IDE, and desktop rollout
   JSONL files under `CODEX_HOME` (including archived sessions when present)
+- `claude-code/statusline/` — the `dashboard statusline` command (Claude Code status line);
+  `claude-code/skills/ai-sessions/` — optional Claude Code skill that queries the API
 - `scripts/copilot-otel.sh` — enables/checks/disables the Copilot OpenTelemetry export
   (`make copilot-otel-enable|status|disable`)
 - `src/dashboard/assets.go` — serves the frontend: `{{VERSION}}` substitution

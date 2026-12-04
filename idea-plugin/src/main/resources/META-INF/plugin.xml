@@ -68,6 +68,7 @@
          optional, so the plugin still loads without it and falls back to the system browser -->
   <depends optional="true" config-file="jcef-optional.xml">com.intellij.modules.jcef</depends>
   <extensions defaultExtensionNs="com.intellij">
-    <toolWindow id="AI Sessions" anchor="right" icon="/icons/toolWindow.svg" factoryClass="arturfaizov.aisessions.DashboardToolWindowFactory" />
+    <notificationGroup id="AI Sessions" displayType="BALLOON" />
+    <toolWindow id="AI Sessions" anchor="bottom" icon="/icons/toolWindow.svg" factoryClass="arturfaizov.aisessions.DashboardToolWindowFactory" />
   </extensions>
 </idea-plugin>

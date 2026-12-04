@@ -14,6 +14,9 @@ import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
+import com.intellij.ui.content.ContentManager;
+import com.intellij.ui.content.ContentManagerEvent;
+import com.intellij.ui.content.ContentManagerListener;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.BorderFactory;
@@ -24,41 +27,76 @@ import java.awt.BorderLayout;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 
-/** The "AI Sessions" tool window: the dashboard in JCEF, with Reload and Open in Browser actions. */
+/**
+ * The "AI Sessions" tool window: a native "Sessions" tab (tree, calls, triggers, notifications
+ * from the server's JSON API) and the full web "Dashboard" (charts, timeline) in JCEF.
+ */
 public final class DashboardToolWindowFactory implements ToolWindowFactory, DumbAware {
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
-        DashboardPanel panel = new DashboardPanel();
-        Content content = ContentFactory.getInstance().createContent(panel, "", false);
-        content.setDisposer(panel);
-        toolWindow.getContentManager().addContent(content);
+        ContentManager cm = toolWindow.getContentManager();
+        SessionsPanel sessions = new SessionsPanel(project);
+        Content native_ = ContentFactory.getInstance().createContent(sessions, "Sessions", false);
+        native_.setDisposer(sessions);
+        cm.addContent(native_);
+
+        DashboardPanel web = new DashboardPanel();
+        Content webContent = ContentFactory.getInstance().createContent(web, "Dashboard", false);
+        webContent.setDisposer(web);
+        cm.addContent(webContent);
+        // the web page is heavy: load it the first time its tab is shown
+        cm.addContentManagerListener(new ContentManagerListener() {
+            @Override
+            public void selectionChanged(@NotNull ContentManagerEvent event) {
+                if (event.getContent() == webContent && webContent.isSelected() && !web.loaded()) web.load();
+            }
+        });
+
         toolWindow.setTitleActions(List.of(
                 new AnAction("Reload", "Reload the dashboard", AllIcons.Actions.Refresh) {
                     @Override
                     public void actionPerformed(@NotNull AnActionEvent e) {
-                        panel.load();
+                        if (webContent.isSelected()) web.load();
+                        else sessions.refreshNow();
                     }
                 },
-                new AnAction("Open in Browser", "Open the dashboard in the system browser",
+                new AnAction("Open in Browser", "Open the dashboard (the selected session) in the system browser",
                         AllIcons.Ide.External_link_arrow) {
                     @Override
                     public void actionPerformed(@NotNull AnActionEvent e) {
-                        DashboardService.getInstance().start().thenAccept(BrowserUtil::browse);
+                        String u = sessions.sessionUrl();
+                        if (u != null) BrowserUtil.browse(u);
+                        else DashboardService.getInstance().start().thenAccept(BrowserUtil::browse);
                     }
                 }));
-        panel.load();
+
+        DashboardService.getInstance().start().whenComplete((url, err) ->
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (err == null) {
+                        sessions.start(url);
+                    } else {
+                        Throwable cause = err instanceof CompletionException && err.getCause() != null ? err.getCause() : err;
+                        sessions.failed("Dashboard failed to start: " + cause.getMessage());
+                    }
+                }, ModalityState.any()));
     }
 
     private static final class DashboardPanel extends JPanel implements Disposable {
         private BrowserView browser;
         private boolean disposed;
+        private boolean loaded;
 
         DashboardPanel() {
             super(new BorderLayout());
         }
 
         /** Starts the server if needed and shows (or reloads) the dashboard. */
+        boolean loaded() {
+            return loaded;
+        }
+
         void load() {
+            loaded = true;
             if (browser == null) {
                 show(message("Starting dashboard…"));
             }
