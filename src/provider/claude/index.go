@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ type claudeMsg struct {
 	texts       []string
 	toolUses    []claudeToolUse
 	toolResults []claudeToolResult
+	// forkSrc is the session a fork copied this line from (its "forkedFrom");
+	// the line repeats that session's history and is not new work.
+	forkSrc string
 }
 
 const claudeTitleMaxRunes = 80
@@ -88,8 +92,13 @@ type claudeRawLine struct {
 	IsMeta    bool   `json:"isMeta"`
 	AITitle   string `json:"aiTitle"`
 	// ContinuedIn is set on a "continued-in" line.
-	ContinuedIn string        `json:"continuedInSessionId"`
-	Message     *claudeRawMsg `json:"message"`
+	ContinuedIn string `json:"continuedInSessionId"`
+	// ForkedFrom marks a line a fork (--fork-session, bb "thread fork") copied
+	// from the source session; the copy gets a new uuid.
+	ForkedFrom *struct {
+		SessionID string `json:"sessionId"`
+	} `json:"forkedFrom"`
+	Message *claudeRawMsg `json:"message"`
 }
 
 type claudeRawMsg struct {
@@ -249,6 +258,9 @@ func parseClaudeFile(path string) *claudeFile {
 			continue // no valid timestamp: skip silently
 		}
 		m := &claudeMsg{mid: raw.UUID, role: raw.Type, timeMS: ts}
+		if raw.ForkedFrom != nil {
+			m.forkSrc = raw.ForkedFrom.SessionID
+		}
 		dupReq := false
 		if raw.Type == "assistant" {
 			if raw.UUID != "" {
@@ -438,6 +450,7 @@ func (c *Provider) scanIndex() *claudeIndex {
 		}
 	}
 	idx.mergeContinued()
+	idx.dropForkCopies()
 	for _, a := range idx.agents {
 		a.fsParent = idx.canon(a.fsParent)
 		a.parent = idx.resolveAgentParent(a)
@@ -486,6 +499,39 @@ func (idx *claudeIndex) mergeContinued() {
 	}
 	for old := range idx.merged {
 		delete(idx.sessions, old)
+	}
+}
+
+// dropForkCopies removes from each forked session the history it copied from
+// a source session that is still on disk, so those calls are counted once,
+// under the source. With the source gone the copies are the only record and
+// stay. The cached parses are left untouched.
+func (idx *claudeIndex) dropForkCopies() {
+	for id, s := range idx.sessions {
+		f := s.file
+		drop := func(m *claudeMsg) bool {
+			src := idx.canon(m.forkSrc)
+			return m.forkSrc != "" && src != id && idx.sessions[src] != nil
+		}
+		if !slices.ContainsFunc(f.messages, drop) {
+			continue
+		}
+		c := *f
+		c.messages = nil
+		c.firstMS = 0
+		for _, m := range f.messages {
+			if drop(m) {
+				continue
+			}
+			c.messages = append(c.messages, m)
+			if c.firstMS == 0 || m.timeMS < c.firstMS {
+				c.firstMS = m.timeMS
+			}
+		}
+		if c.firstMS == 0 {
+			c.firstMS = f.firstMS
+		}
+		s.file = &c
 	}
 }
 

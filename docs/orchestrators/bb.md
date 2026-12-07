@@ -51,8 +51,11 @@ The dashboard binary can be cross-built (`GOOS=linux GOARCH=arm64 go build
 |---|---|---|
 | spawn thread (worktree env) | new session, cwd `~/.bb/plugins/environment-git-worktree/host-data/worktrees/<thr>-1/<repo>` | top-level session, project = that worktree path (one "project" per thread) |
 | `thread tell` (follow-up) | same session file appended | fine |
-| `thread fork` | **new session file that copies the whole source history** (each copied line has `forkedFrom:{sessionId,messageUuid}`; a `{"type":"derived-from","sessions":[{"id":<src>,"via":"fork"}]}` line); same worktree as the source | second top-level session; **copied calls counted twice** (test: 1401 output tokens shown vs 867 real) |
+| `thread fork` | **new session file that copies the whole source history** (each copied line has `forkedFrom:{sessionId,messageUuid}`; a `{"type":"derived-from","sessions":[{"id":<src>,"via":"fork"}]}` line); same worktree as the source | second top-level session; **copied calls counted twice** (test: 1401 output tokens shown vs 867 real). **Fixed** on `bb-support`: copies of a source still on disk are dropped (`dropForkCopies`); after a real fork turn the tree sums to 1234 = unique calls. A fork with no own turn yet is hidden as empty. |
 | spawn with `--parent-thread` | separate session in its own worktree | unrelated top-level session, not linked to parent |
+
+Gotcha: `bb thread tell` right after `fork` may be queued ("steered") and run
+later; `bb thread wait` can return idle before it runs.
 
 ## Detection signals (automatic, no toggle needed to *detect*)
 

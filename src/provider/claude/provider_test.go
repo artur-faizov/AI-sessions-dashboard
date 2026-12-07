@@ -458,6 +458,45 @@ func TestClaudeContinuedSessionJoined(t *testing.T) {
 	}
 }
 
+// A fork (--fork-session, bb "thread fork") copies the source's history into
+// a new session with new uuids and a forkedFrom on each copied line; the copied
+// calls count under the source only, unless the source is gone.
+func TestClaudeForkCopiesCountedOnce(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	fork := func(l string) string {
+		return strings.Replace(l, `"type":`, `"forkedFrom":{"sessionId":"src","messageUuid":"x"},"type":`, 1)
+	}
+	writeLines(t, filepath.Join(dir, "src.jsonl"),
+		userLine("u1", "2026-09-03T13:00:00.000Z", "make hello.py"),
+		assistantLine("a1", "2026-09-03T13:00:01.000Z", "m1", 10, 5, 0, 0, textBlock))
+	writeLines(t, filepath.Join(dir, "fk.jsonl"),
+		fork(userLine("c1", "2026-09-03T13:00:00.000Z", "make hello.py")),
+		fork(assistantLine("c2", "2026-09-03T13:00:01.000Z", "m1", 10, 5, 0, 0, textBlock)),
+		`{"type":"derived-from","v":1,"sessionId":"fk","sessions":[{"type":"claude_code_session","id":"src","via":"fork"}]}`,
+		userLine("u2", "2026-09-03T14:00:00.000Z", "rename it"),
+		assistantLine("a2", "2026-09-03T14:00:01.000Z", "m1", 20, 7, 0, 0, textBlock))
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := findNode(roots, "fk"); n == nil || n.In != 20 || n.Out != 7 {
+		t.Fatalf("fork must count only its own call: %s", jdump(n))
+	}
+	if n := findNode(roots, "src"); n == nil || n.In != 10 {
+		t.Fatalf("source keeps its call: %s", jdump(n))
+	}
+	if txt, _ := p.SessionPrompt("fk"); len(txt) == 0 || txt[0] != "rename it" {
+		t.Fatalf("fork prompt should be its own: %v", txt)
+	}
+	if err := os.Remove(filepath.Join(dir, "src.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	roots, _ = p.BuildTree(0)
+	if n := findNode(roots, "fk"); n == nil || n.In != 30 {
+		t.Fatalf("with the source gone the copies count: %s", jdump(n))
+	}
+}
+
 func TestClaudeSubagentParentLoop(t *testing.T) {
 	p, dir := claudeFixture(t, "-home-x-proj")
 	writeLines(t, filepath.Join(dir, "main.jsonl"),
