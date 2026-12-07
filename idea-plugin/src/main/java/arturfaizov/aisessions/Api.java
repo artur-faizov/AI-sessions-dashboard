@@ -50,6 +50,7 @@ final class Api {
         List<Node> children = new ArrayList<>();
         Sums subtree;
         Map<String, Sums> bymodel;
+        long[][] beats; // [sent, finished] ms of each AI call; finished 0 = in flight
 
         String model() {
             return model == null ? "" : String.valueOf(model);
@@ -134,6 +135,11 @@ final class Api {
 
     List<Node> tree() throws IOException {
         return GSON.fromJson(get("/api/tree"), new TypeToken<List<Node>>() {}.getType());
+    }
+
+    /** The tree with each node's beats from beatsFrom (ms epoch) on. */
+    List<Node> tree(long beatsFrom) throws IOException {
+        return GSON.fromJson(get("/api/tree?beats=" + beatsFrom), new TypeToken<List<Node>>() {}.getType());
     }
 
     Calls calls(String sessionId) throws IOException {

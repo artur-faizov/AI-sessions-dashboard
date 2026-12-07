@@ -20,7 +20,17 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.3.0</b></p>
+  <change-notes><![CDATA[<p><b>3.4.0</b></p>
+    <ul>
+      <li>Native "Sessions" tab, compact like the Herdr panel: window slider (5 min to 24 h) over a draggable
+        3-day activity timeline, sessions grouped by project with subagents, red call bands and context size</li>
+      <li>The selected session's calls below: what each did, duration, context and its growth; double-click
+        shows the trigger and reply</li>
+      <li>"Only this project" (on by default), "Full view" and "Browser" buttons on top</li>
+      <li>IDE notifications when an agent asks, needs a permission or finishes</li>
+      <li>Claude Code status line: <code>ai-sessions-dashboard statusline</code></li>
+    </ul>
+    <p><b>3.3.0</b></p>
     <ul>
       <li>API guide for AI agents at /api/help (also /llms.txt, and / for non-browser clients)</li>
       <li>/api/session/&lt;id&gt; finds any session or subagent by its id</li>

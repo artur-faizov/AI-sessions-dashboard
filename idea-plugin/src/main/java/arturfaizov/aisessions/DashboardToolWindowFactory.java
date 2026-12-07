@@ -44,6 +44,11 @@ public final class DashboardToolWindowFactory implements ToolWindowFactory, Dumb
         Content webContent = ContentFactory.getInstance().createContent(web, "Dashboard", false);
         webContent.setDisposer(web);
         cm.addContent(webContent);
+        sessions.onFullView(() -> {
+            cm.setSelectedContent(webContent);
+            if (!web.loaded()) web.load();
+            toolWindow.show();
+        });
         // the web page is heavy: load it the first time its tab is shown
         cm.addContentManagerListener(new ContentManagerListener() {
             @Override
