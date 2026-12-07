@@ -142,7 +142,7 @@ final class SessionsPanel extends JPanel implements Disposable {
     SessionsPanel(Project project) {
         super(new BorderLayout());
         this.project = project;
-        PropertiesComponent pc = PropertiesComponent.getInstance();
+        PropertiesComponent pc = PropertiesComponent.getInstance(project);
         win = Math.max(REC_MIN, Math.min(REC_MAX, pc.getInt(P + "win", 15)));
         pinned = pc.getBoolean(P + "pinned", true);
         to = parseLong(pc.getValue(P + "to"), System.currentTimeMillis());
@@ -368,7 +368,7 @@ final class SessionsPanel extends JPanel implements Disposable {
     }
 
     private void save() {
-        PropertiesComponent pc = PropertiesComponent.getInstance();
+        PropertiesComponent pc = PropertiesComponent.getInstance(project);
         pc.setValue(P + "win", win, 15);
         pc.setValue(P + "pinned", pinned, true);
         pc.setValue(P + "to", String.valueOf(to));
