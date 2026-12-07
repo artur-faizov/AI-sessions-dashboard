@@ -29,6 +29,8 @@
       <li>"Only this project" (on by default), "Full view" and "Browser" buttons on top</li>
       <li>IDE notifications when an agent asks, needs a permission or finishes</li>
       <li>Claude Code status line: <code>ai-sessions-dashboard statusline</code></li>
+      <li>Forked Claude Code sessions (<code>--fork-session</code>, bb "thread fork") no longer count the
+        copied history twice</li>
     </ul>
     <p><b>3.3.0</b></p>
     <ul>
