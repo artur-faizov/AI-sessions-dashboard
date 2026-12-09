@@ -5,7 +5,8 @@ import (
 	"strings"
 )
 
-// store reads one opencode database in either of its layouts:
+// store reads one opencode database in either of its layouts, or both at
+// once:
 //   - v1 (opencode 1.x): tables session, message, part; a message's role is
 //     in its data JSON and all of its content is in part rows.
 //   - v2 (opencode 2.x): tables session_v2, session_message, session_part; a
@@ -18,6 +19,7 @@ import (
 // not care which layout the database has.
 type store struct {
 	pool *sql.DB
+	v1   bool
 	v2   bool
 }
 
@@ -27,6 +29,7 @@ type msg struct {
 	id      string
 	sid     string
 	created int64
+	v2      bool
 	d       map[string]any
 }
 
@@ -70,66 +73,96 @@ func tableNames(pool *sql.DB) (v1, v2 bool, err error) {
 	return v1, v2, rows.Err()
 }
 
-// openStore tells the layout of the database behind pool. When both
-// layouts are present, v2 wins once it has a session.
+// openStore tells which layouts the database behind pool has; both are
+// read when both are present.
 func openStore(pool *sql.DB) (*store, error) {
 	v1, v2, err := tableNames(pool)
 	if err != nil {
 		return nil, err
 	}
-	if v2 && v1 {
-		var any2 int
-		if err := pool.QueryRow(`SELECT EXISTS (SELECT 1 FROM session_v2)`).Scan(&any2); err != nil {
-			return nil, err
-		}
-		v2 = any2 == 1
-	}
-	return &store{pool: pool, v2: v2}, nil
+	return &store{pool: pool, v1: v1, v2: v2}, nil
 }
 
-func (s *store) sessionTable() string {
-	if s.v2 {
-		return "session_v2"
+// sessV2 reports whether sid lives in the v2 layout. With both layouts
+// present a session missing from session_v2 falls back to v1.
+func (s *store) sessV2(sid string) (bool, error) {
+	if !s.v1 || !s.v2 {
+		return s.v2, nil
 	}
-	return "session"
+	var in2 int
+	if err := s.pool.QueryRow(`SELECT EXISTS (SELECT 1 FROM session_v2 WHERE id = ?)`, sid).Scan(&in2); err != nil {
+		return false, err
+	}
+	return in2 == 1, nil
 }
 
-// sessions lists the sessions that are not archived and have a directory.
+// sessions lists the sessions that are not archived and have a directory,
+// from every layout the database has.
 func (s *store) sessions() ([]sessRow, error) {
-	rows, err := s.pool.Query(
-		`SELECT id, parent_id, title, agent, model, directory,
-		         tokens_input, tokens_output, tokens_reasoning,
-		         tokens_cache_read, tokens_cache_write,
-		         time_created, time_updated
-		 FROM ` + s.sessionTable() + ` WHERE time_archived IS NULL AND directory != ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []sessRow
-	for rows.Next() {
-		var r sessRow
-		if err := rows.Scan(&r.id, &r.parent, &r.title, &r.agent, &r.model, &r.dir,
-			&r.in, &r.out, &r.reason, &r.cr, &r.cw, &r.created, &r.updated); err != nil {
+	for _, t := range s.sessionTables() {
+		rows, err := s.pool.Query(
+			`SELECT id, parent_id, title, agent, model, directory,
+			         tokens_input, tokens_output, tokens_reasoning,
+			         tokens_cache_read, tokens_cache_write,
+			         time_created, time_updated
+			 FROM ` + t + ` WHERE time_archived IS NULL AND directory != ''`)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		for rows.Next() {
+			var r sessRow
+			if err := rows.Scan(&r.id, &r.parent, &r.title, &r.agent, &r.model, &r.dir,
+				&r.in, &r.out, &r.reason, &r.cr, &r.cw, &r.created, &r.updated); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func (s *store) sessionTables() []string {
+	var out []string
+	if s.v1 {
+		out = append(out, "session")
+	}
+	if s.v2 {
+		out = append(out, "session_v2")
+	}
+	return out
 }
 
 // eachAssistant calls fn with every assistant message of the sessions that
 // sessions lists.
 func (s *store) eachAssistant(fn func(sid string, d map[string]any)) error {
-	q := `SELECT m.session_id, '', m.data FROM message m
-		 JOIN session s ON s.id = m.session_id
-		 WHERE s.time_archived IS NULL AND s.directory != ''
-		   AND m.data LIKE '%"role":"assistant"%'`
-	if s.v2 {
-		q = `SELECT m.session_id, m.type, m.data FROM session_message m
-		 JOIN session_v2 s ON s.id = m.session_id
-		 WHERE s.time_archived IS NULL AND s.directory != '' AND m.type = 'assistant'`
+	if s.v1 {
+		err := s.eachAssistantQuery(false, `SELECT m.session_id, '', m.data FROM message m
+			 JOIN session s ON s.id = m.session_id
+			 WHERE s.time_archived IS NULL AND s.directory != ''
+			   AND m.data LIKE '%"role":"assistant"%'`, fn)
+		if err != nil {
+			return err
+		}
 	}
+	if s.v2 {
+		err := s.eachAssistantQuery(true, `SELECT m.session_id, m.type, m.data FROM session_message m
+			 JOIN session_v2 s ON s.id = m.session_id
+			 WHERE s.time_archived IS NULL AND s.directory != '' AND m.type = 'assistant'`, fn)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *store) eachAssistantQuery(v2 bool, q string, fn func(sid string, d map[string]any)) error {
 	rows, err := s.pool.Query(q)
 	if err != nil {
 		return err
@@ -140,7 +173,7 @@ func (s *store) eachAssistant(fn func(sid string, d map[string]any)) error {
 		if err := rows.Scan(&sid, &typ, &data); err != nil {
 			return err
 		}
-		if d := s.msgData(typ, data); d != nil && d["role"] == "assistant" {
+		if d := msgData(v2, typ, data); d != nil && d["role"] == "assistant" {
 			fn(sid, d)
 		}
 	}
@@ -149,9 +182,13 @@ func (s *store) eachAssistant(fn func(sid string, d map[string]any)) error {
 
 // messages lists a session's messages created at sinceMs or later, oldest first.
 func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
+	v2, err := s.sessV2(sid)
+	if err != nil {
+		return nil, err
+	}
 	q := `SELECT id, time_created, '', data FROM message
 		 WHERE session_id = ? AND time_created >= ? ORDER BY time_created, id`
-	if s.v2 {
+	if v2 {
 		q = `SELECT id, time_created, type, data FROM session_message
 		 WHERE session_id = ? AND time_created >= ? ORDER BY seq, id`
 	}
@@ -167,7 +204,7 @@ func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
 		if err := rows.Scan(&m.id, &m.created, &typ, &data); err != nil {
 			return nil, err
 		}
-		m.sid, m.d = sid, s.msgData(typ, data)
+		m.sid, m.v2, m.d = sid, v2, msgData(v2, typ, data)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -175,10 +212,19 @@ func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
 
 // message returns one message by id; ok is false when there is none.
 func (s *store) message(mid string) (m msg, ok bool, err error) {
-	q := `SELECT id, session_id, time_created, '', data FROM message WHERE id = ?`
 	if s.v2 {
-		q = `SELECT id, session_id, time_created, type, data FROM session_message WHERE id = ?`
+		m, ok, err = s.messageQuery(true, `SELECT id, session_id, time_created, type, data FROM session_message WHERE id = ?`, mid)
+		if err != nil || ok {
+			return m, ok, err
+		}
 	}
+	if s.v1 {
+		return s.messageQuery(false, `SELECT id, session_id, time_created, '', data FROM message WHERE id = ?`, mid)
+	}
+	return m, false, nil
+}
+
+func (s *store) messageQuery(v2 bool, q, mid string) (m msg, ok bool, err error) {
 	var typ, data string
 	err = s.pool.QueryRow(q, mid).Scan(&m.id, &m.sid, &m.created, &typ, &data)
 	if err == sql.ErrNoRows {
@@ -187,13 +233,17 @@ func (s *store) message(mid string) (m msg, ok bool, err error) {
 	if err != nil {
 		return m, false, err
 	}
-	m.d = s.msgData(typ, data)
+	m.v2, m.d = v2, msgData(v2, typ, data)
 	return m, true, nil
 }
 
 // parts lists all parts of a session in message order, then part order.
 func (s *store) parts(sid string) ([]part, error) {
-	if s.v2 {
+	v2, err := s.sessV2(sid)
+	if err != nil {
+		return nil, err
+	}
+	if v2 {
 		return s.partsV2(sid)
 	}
 	rows, err := s.pool.Query(
@@ -221,16 +271,19 @@ func (s *store) parts(sid string) ([]part, error) {
 
 // partsOf lists the parts of one message in part order.
 func (s *store) partsOf(mid string) ([]map[string]any, error) {
-	if s.v2 {
-		m, ok, err := s.message(mid)
-		if err != nil || !ok {
-			return nil, err
-		}
+	m, ok, err := s.message(mid)
+	if err != nil {
+		return nil, err
+	}
+	if ok && m.v2 {
 		rows, err := s.partRowsV2(`message_id = ?`, mid)
 		if err != nil {
 			return nil, err
 		}
 		return msgPartsV2(m.d, rows[mid]), nil
+	}
+	if !s.v1 {
+		return nil, nil
 	}
 	rows, err := s.pool.Query("SELECT data FROM part WHERE message_id = ? ORDER BY id", mid)
 	if err != nil {
@@ -250,9 +303,9 @@ func (s *store) partsOf(mid string) ([]map[string]any, error) {
 
 // msgData decodes a message's data JSON into the v1 shape. typ is the v2
 // type column ("" for v1, whose role is in the JSON already).
-func (s *store) msgData(typ, data string) map[string]any {
+func msgData(v2 bool, typ, data string) map[string]any {
 	d := decodeData(data)
-	if !s.v2 || d == nil {
+	if !v2 || d == nil {
 		return d
 	}
 	switch typ {
