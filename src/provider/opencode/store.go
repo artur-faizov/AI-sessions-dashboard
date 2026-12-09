@@ -139,47 +139,6 @@ func (s *store) sessionTables() []string {
 	return out
 }
 
-// eachAssistant calls fn with every assistant message of the sessions that
-// sessions lists.
-func (s *store) eachAssistant(fn func(sid string, d map[string]any)) error {
-	if s.v1 {
-		err := s.eachAssistantQuery(false, `SELECT m.session_id, '', m.data FROM message m
-			 JOIN session s ON s.id = m.session_id
-			 WHERE s.time_archived IS NULL AND s.directory != ''
-			   AND m.data LIKE '%"role":"assistant"%'`, fn)
-		if err != nil {
-			return err
-		}
-	}
-	if s.v2 {
-		err := s.eachAssistantQuery(true, `SELECT m.session_id, m.type, m.data FROM session_message m
-			 JOIN session_v2 s ON s.id = m.session_id
-			 WHERE s.time_archived IS NULL AND s.directory != '' AND m.type = 'assistant'`, fn)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *store) eachAssistantQuery(v2 bool, q string, fn func(sid string, d map[string]any)) error {
-	rows, err := s.pool.Query(q)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var sid, typ, data string
-		if err := rows.Scan(&sid, &typ, &data); err != nil {
-			return err
-		}
-		if d := msgData(v2, typ, data); d != nil && d["role"] == "assistant" {
-			fn(sid, d)
-		}
-	}
-	return rows.Err()
-}
-
 // messages lists a session's messages created at sinceMs or later, oldest first.
 func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
 	v2, err := s.sessV2(sid)

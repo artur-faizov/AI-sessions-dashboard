@@ -125,15 +125,24 @@ func sessionCalls(pool *sql.DB, sessionID string) ([]provider.CallRec, error) {
 }
 
 func storeCalls(st *store, sessionID string) ([]provider.CallRec, error) {
+	calls, _, err := sessionFacts(st, sessionID)
+	return calls, err
+}
+
+// sessionFacts returns one record per assistant message that recorded token
+// usage, and the session's max context size (fresh input + cache read +
+// write) across all its assistant messages.
+func sessionFacts(st *store, sessionID string) ([]provider.CallRec, int64, error) {
 	msgs, err := st.messages(sessionID, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	mp, err := humanTriggers(st, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	calls := []provider.CallRec{}
+	var maxCtx int64
 	var prev *msg
 	// A call also asks when it ends the turn (a human message or the session
 	// end follows) with a question in its text.
@@ -163,6 +172,9 @@ func storeCalls(st *store, sessionID string) ([]provider.CallRec, error) {
 			cw := num(cache["write"])
 			out := num(t["output"])
 			reason := num(t["reasoning"])
+			if ctx := in + cr + cw; ctx > maxCtx {
+				maxCtx = ctx
+			}
 			if in != 0 || cr != 0 || cw != 0 || out != 0 || reason != 0 {
 				var hu provider.Trig
 				if prev != nil {
@@ -189,7 +201,7 @@ func storeCalls(st *store, sessionID string) ([]provider.CallRec, error) {
 		prev = &mm
 	}
 	endTurn()
-	return calls, nil
+	return calls, maxCtx, nil
 }
 
 // sessionSegments lists the spans a session spent in tools (state start to

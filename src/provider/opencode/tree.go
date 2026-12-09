@@ -53,21 +53,6 @@ func sub(m map[string]any, key string) map[string]any {
 	return nil
 }
 
-// sessionMaxContexts computes per-session max context size (fresh input + cache
-// read + write) across that session's own AI calls, for non-archived sessions.
-func sessionMaxContexts(st *store) (map[string]int64, error) {
-	out := map[string]int64{}
-	err := st.eachAssistant(func(sid string, d map[string]any) {
-		t := sub(d, "tokens")
-		cache := sub(t, "cache")
-		ctx := num(t["input"]) + num(cache["read"]) + num(cache["write"])
-		if ctx > 0 && ctx > out[sid] {
-			out[sid] = ctx
-		}
-	})
-	return out, err
-}
-
 // sessionBeats returns the session's own AI calls (sent, finished) since sinceMs.
 // A call still in flight has no completion time yet and ends at 0; only the
 // last call of an active session can be in flight, other unfinished ones were
@@ -101,12 +86,8 @@ func sessionBeats(st *store, sessionID string, sinceMs int64, active bool) ([]pr
 	return kept, nil
 }
 
-func buildTree(pool *sql.DB, nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
+func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache) ([]*provider.SessionNode, error) {
 	st, err := openStore(pool)
-	if err != nil {
-		return nil, err
-	}
-	maxctx, err := sessionMaxContexts(st)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +118,6 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64) ([]*provider.SessionNode, e
 			Agent:    ns(agent),
 			Model:    modelV,
 			Dir:      dir,
-			MaxCtx:   maxctx[id],
 			In:       in,
 			Out:      out,
 			Reason:   reason,
@@ -171,13 +151,17 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64) ([]*provider.SessionNode, e
 		roots = append(roots, n)
 	}
 
+	keep := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
-		calls, err := storeCalls(st, n.ID)
+		f, err := sessionFactsCached(st, n.ID, cc)
 		if err != nil {
 			return nil, err
 		}
-		n.Dur = provider.ActiveDur(n.Dur, calls)
+		n.MaxCtx = f.maxCtx
+		n.Dur = provider.ActiveDur(n.Dur, f.calls)
+		keep[n.ID] = true
 	}
+	cc.prune(keep)
 
 	provider.DropClosed(roots, provider.ProcDirs("opencode"))
 	var children map[string][]int64

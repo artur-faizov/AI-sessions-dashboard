@@ -20,6 +20,7 @@ type Provider struct {
 	gen     int     // bumped on every path switch
 	pool    *sql.DB // one pool per generation; nil until the path validates
 	cliPath string  // the --db override, kept for Candidates
+	cache   callCache
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -44,6 +45,7 @@ func (p *Provider) reset(path, validPath string) {
 	defer p.mu.Unlock()
 	p.path = path
 	p.gen++
+	p.cache.clear()
 	old := p.pool
 	p.pool = nil
 	if old != nil {
@@ -153,6 +155,7 @@ func (p *Provider) SetDataPath(path string) error {
 	p.path = path
 	p.gen++
 	p.pool = pool
+	p.cache.clear()
 	p.mu.Unlock()
 	if old != nil {
 		old.Close()
@@ -166,7 +169,7 @@ func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
 
 func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) (out []*provider.SessionNode, err error) {
 	err = p.withPool(func(pool *sql.DB) error {
-		out, err = buildTree(pool, nowMS, beatsFrom)
+		out, err = buildTree(pool, nowMS, beatsFrom, &p.cache)
 		return err
 	})
 	return out, err
@@ -182,7 +185,12 @@ func (p *Provider) SessionPrompt(sid string) (out []string, err error) {
 
 func (p *Provider) SessionCalls(sid string) (out []provider.CallRec, err error) {
 	err = p.withPool(func(pool *sql.DB) error {
-		out, err = sessionCalls(pool, sid)
+		st, err := openStore(pool)
+		if err != nil {
+			return err
+		}
+		f, err := sessionFactsCached(st, sid, &p.cache)
+		out = f.calls
 		return err
 	})
 	return out, err

@@ -20,6 +20,11 @@ type server struct {
 	mu  sync.RWMutex
 	off map[string]bool // providers switched off in the settings
 
+	snapMu   sync.Mutex
+	snap     *treeSnap // last built tree, served instantly
+	snapBusy bool      // a background rebuild is running
+	cfgGen   uint64    // bumped on provider settings changes
+
 	prices priceStore // token prices shared by the page and API clients
 }
 
@@ -42,6 +47,7 @@ func (s *server) setEnabled(name string, on bool) {
 	} else {
 		s.off[name] = true
 	}
+	s.bumpCfg()
 }
 
 func writeJSON(w http.ResponseWriter, code int, obj any) {
@@ -113,7 +119,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		if v, err := strconv.ParseInt(r.URL.Query().Get("beats"), 10, 64); err == nil && v > 0 && v < beatsFrom {
 			beatsFrom = v
 		}
-		nodes, err := s.mergedTree(now, beatsFrom)
+		nodes, err := s.mergedTreeInstant(now, beatsFrom)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -246,7 +252,8 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "session id required, see /api/help"})
 		return
 	}
-	nodes, err := s.mergedTree(time.Now().UnixMilli(), provider.DefaultBeatsFrom(time.Now().UnixMilli()))
+	now := time.Now().UnixMilli()
+	nodes, err := s.mergedTreeInstant(now, provider.DefaultBeatsFrom(now))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return

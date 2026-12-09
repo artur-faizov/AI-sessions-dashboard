@@ -29,7 +29,8 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   tokens `in`/`out`/`reason`/`cr` (cache read)/`cw` (cache write), `maxctx`,
   `subtree` (token sums over the node and descendants), `bymodel`,
   `beats` ([start,end] ms of each AI call; from `?beats=` on, default the
-  last ~day), `source`.
+  last ~day), `source`. Served instantly from a snapshot rebuilt in the
+  background, so the data may lag a few seconds behind the providers.
 - `GET /api/session/<id>` — one session, see above.
 - `GET /api/calls/<session id>` — `{calls, segs}`. `calls`: every AI call of
   the session: `mid` (message id), `time`, `in`/`cr`/`cw`/`out`/`reason`,

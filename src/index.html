@@ -80,11 +80,15 @@
         }
 
         .provic {
+            display: inline-block;
             width: 12px;
             height: 12px;
             flex: none;
             margin-right: 5px;
             vertical-align: -1px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
             opacity: .85
         }
 
@@ -216,7 +220,7 @@
         }
 
         .dbwrap.absent .dbprov,
-        .dbwrap.absent img {
+        .dbwrap.absent .provic {
             opacity: .6
         }
 
@@ -278,11 +282,6 @@
             border-color: var(--acc)
         }
 
-        .rbtn.busy {
-            color: var(--acc);
-            border-color: var(--acc)
-        }
-
         .rbtn.off .ricon .on, .rbtn:not(.off) .ricon .off {
             display: none
         }
@@ -295,7 +294,8 @@
             --attn: 224, 175, 104;
             color: #e0af68;
             border-color: #e0af68;
-            animation: attnblink 1.2s ease-in-out infinite
+            position: relative;
+            isolation: isolate
         }
 
         .langsw {
@@ -589,10 +589,10 @@
             background: rgba(122, 162, 247, .12)
         }
 
-        /* a session that needs the human: blinks until clicked */
+        /* a session that needs the human: highlighted until clicked */
         .node.attn {
             --attn: 158, 206, 106;
-            animation: attnblink 1.2s ease-in-out infinite
+            isolation: isolate
         }
 
         .node.attn-ask {
@@ -607,14 +607,30 @@
             --attn: 255, 230, 0
         }
 
+        /* the tint + left bar live on a ::before overlay */
+        .node.attn::before,
+        .rbtn.blocked::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            border-radius: inherit;
+            background: rgba(var(--attn), .34);
+            box-shadow: inset 3px 0 0 rgb(var(--attn));
+        }
+
+        /* finite: an infinite blink keeps the software compositor at 60fps */
+        .rbtn.blocked::before {
+            animation: attnblink 1.2s ease-in-out 5
+        }
+
         @keyframes attnblink {
             0%, 100% {
-                background: rgba(var(--attn), .08);
-                box-shadow: inset 3px 0 0 rgba(var(--attn), .5)
+                opacity: .25
             }
             50% {
-                background: rgba(var(--attn), .34);
-                box-shadow: inset 3px 0 0 rgb(var(--attn))
+                opacity: 1
             }
         }
 
@@ -1821,6 +1837,9 @@
         /* hover tooltip of the timeline bars: keeps the command one per line */
         #dtip {
             position: fixed;
+            left: 0;
+            top: 0;
+            will-change: transform;
             z-index: 1000;
             pointer-events: none;
             margin: 0;
@@ -2540,7 +2559,7 @@
         <div class="dbsrcs" id="dbsrcs"></div>
         </div>
     </div></span>
-    <button class="rbtn" id="refresh" title="auto-refresh in 5s · click to refresh now"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">5</span></button></div></header>
+</div></header>
 <main>
     <div id="treepane">
         <div class="treehead"><div class="ptitle" id="treetitle"></div></div>
@@ -2648,7 +2667,24 @@
         return a >= 1e6 ? '$' + s + (a / 1e6).toFixed(1) + 'M' : '$' + s + (a / 1e3).toFixed(1) + 'k';
     };
     const dur = ms => ms < 0 ? '—' : ms < 6e4 ? (ms / 1e3).toFixed(0) + 's' : ms < 36e5 ? (ms / 6e4).toFixed(1) + 'm' : (ms / 36e5).toFixed(1) + 'h';
-    const when = t => t ? new Date(t).toLocaleString(I18N.locale()) : '—';
+    // Intl formatters are expensive to construct: cache one per locale and option set
+    const FMTS = new Map();
+    const dfmt = (loc, id, opts) => {
+        const k = loc + id;
+        let f = FMTS.get(k);
+        if (!f) FMTS.set(k, f = new Intl.DateTimeFormat(loc, opts));
+        return f;
+    };
+    const when = t => t ? dfmt(I18N.locale(), 'w', {year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric'}).format(t) : '—';
+    // writing identical HTML still tears the whole subtree down and rebuilds it
+    // (style, layout, paint, extension mutation observers): skip no-op writes
+    const LAST_HTML = new WeakMap();
+    function setHtml(el, h) {
+        if (!el || LAST_HTML.get(el) === h) return false;
+        LAST_HTML.set(el, h);
+        el.innerHTML = h;
+        return true;
+    }
     // FILTER-LOGIC-START
     // Pure filter predicates — no DOM access. test/filter.test.mjs extracts exactly
     // this block and runs it in node, so keep it self-contained between the markers.
@@ -2879,7 +2915,10 @@
     }
 
     function ecgPoints(beats, now, o) {
-        const {spans, w, base, top} = ecgSpans(beats, now, o);
+        return ecgPointsOf(ecgSpans(beats, now, o));
+    }
+
+    function ecgPointsOf({spans, w, base, top}) {
         // No leading flatline from the past: the trace begins at the first beat.
         const pts = [];
         for (const [xs, xe, open] of spans) {
@@ -2893,7 +2932,10 @@
 
     // The rising (request) edges alone, drawn bolder on top of the trace.
     function ecgRises(beats, now, o) {
-        const {spans, base, top} = ecgSpans(beats, now, o);
+        return ecgRisesOf(ecgSpans(beats, now, o));
+    }
+
+    function ecgRisesOf({spans, base, top}) {
         return spans.map(([xs, xe, open]) =>
             `M${xs.toFixed(1)},${base.toFixed(1)}L${(open ? xe : (xs + xe) / 2).toFixed(1)},${top.toFixed(1)}`).join('');
     }
@@ -2998,6 +3040,10 @@
     const COST_FIELDS = ['in', 'out', 'reason', 'cw', 'cr'];
     const costKey = k => 'cost.' + k;
     const pricesTip = () => COST_FIELDS.map(k => `${tr(costKey(k))}: $${COST[k].price}/1M${COST[k].on ? '' : ' ✕'}`).join(' · ');
+    // per-render caches: the prices tip is identical for every node, and the
+    // "updated X ago" titles are applied after the HTML write so a ticking ago
+    // alone never forces a tree rebuild
+    let PTIP = '', ACT_TIPS = [];
 
     const newTreeFilter = () => ({
         text: '', models: new Set(), providers: new Set(), dirs: new Set(), dirsOff: false,
@@ -3308,8 +3354,7 @@
 
     function refreshCalls() {
         const el = document.querySelector('#calls');
-        if (el) el.innerHTML = callsTable(CALLS);
-        pinChart();
+        if (setHtml(el, callsTable(CALLS))) pinChart();
     }
 
     const bindHl = (id, key) => document.querySelector(id).addEventListener('input', e => {
@@ -3392,8 +3437,8 @@
 
     function spanText(from, to) {
         const loc = I18N.locale();
-        const day = t => new Date(t).toLocaleDateString(loc, {weekday: 'short', day: 'numeric', month: 'short'});
-        const hm = t => new Date(t).toLocaleTimeString(loc, {hour: '2-digit', minute: '2-digit'});
+        const day = t => dfmt(loc, 'sd', {weekday: 'short', day: 'numeric', month: 'short'}).format(t);
+        const hm = t => dfmt(loc, 'hm', {hour: '2-digit', minute: '2-digit'}).format(t);
         const [d0] = periodRange('day', from, 0), [d1] = periodRange('day', to, 0);
         if (from === d0 && to === d1) return to - from <= 26 * HOUR_MS ? day(from) : day(from) + ' – ' + day(to - 1);
         return d0 === periodRange('day', to - 1, 0)[0] ? day(from) + ' ' + hm(from) + '–' + hm(to)
@@ -3422,9 +3467,9 @@
             const t = d.getTime(), dow = d.getDay();
             d.setDate(d.getDate() + 1);
             const x0 = pct(Math.max(t, vs)), x1 = pct(Math.min(d.getTime(), ve));
-            days += `<div class="${dow === 0 || dow === 6 ? 'we' : dow === 1 ? 'mon' : ''}" style="left:${x0}%;width:${x1 - x0}%" title="${esc(new Date(t).toLocaleDateString(loc, {weekday: 'long', day: 'numeric', month: 'long'}))}">${allDays || dow === 1 ? new Date(t).getDate() : ''}</div>`;
+            days += `<div class="${dow === 0 || dow === 6 ? 'we' : dow === 1 ? 'mon' : ''}" style="left:${x0}%;width:${x1 - x0}%" title="${esc(dfmt(loc, 'dl', {weekday: 'long', day: 'numeric', month: 'long'}).format(t))}">${allDays || dow === 1 ? new Date(t).getDate() : ''}</div>`;
         }
-        document.querySelector('#spandays').innerHTML = days;
+        setHtml(document.querySelector('#spandays'), days);
         const act = spanActivity(tree, vs, ve, HOUR_MS), mx = Math.sqrt(Math.max(1, ...act));
         let p = 'M0 100';
         act.forEach((v, i) => {
@@ -3432,7 +3477,7 @@
             p += `L${x0.toFixed(3)} ${y.toFixed(2)}L${x1.toFixed(3)} ${y.toFixed(2)}`;
         });
         const sp = spanSessPath(vs, ve), hist = document.querySelector('#spanhist');
-        hist.innerHTML = `<path d="${p}L100 100Z"/>` + sp;
+        setHtml(hist, `<path d="${p}L100 100Z"/>` + sp);
         hist.classList.toggle('hassess', !!sp);
         // the selected session's whole run, first to last activity, in bright red
         const ss = sel && find(TREE, sel), sb = document.querySelector('#spansess');
@@ -3926,6 +3971,8 @@
     function render() {
         if (document.querySelector('#tree .rninput')) return; // keep an in-progress rename alive across auto-refresh
         NOW = Date.now();
+        PTIP = pricesTip();
+        ACT_TIPS = [];
         resolveSpan(NOW);
         let h = '';
         // the timeline histogram shows what the non-time filters leave
@@ -3964,7 +4011,11 @@
             h += '</ul>';
         }
         if (!groups) h += `<div class="empty">${tr('tree.empty')}</div>`;
-        document.querySelector('#tree').innerHTML = h;
+        setHtml(document.querySelector('#tree'), h);
+        for (const [id, tip] of ACT_TIPS) {
+            const el = document.querySelector(`#tree .node[data-id="${CSS.escape(id)}"] > .ttl`);
+            if (el && el.title !== tip) el.title = tip;
+        }
         updateFilterCount();
         syncGearStats();
         SPAN_TREE = filtered;
@@ -4001,15 +4052,17 @@
         const tokPct = VMAX.tok && spent ? Math.max(2, spent / VMAX.tok * 100) : 0;
         const monPct = VMAX.money && money ? Math.max(2, money / VMAX.money * 100) : 0;
         const totalOwnTip = tr('node.totalown.tip') + ' · ';
-        const spentTip = totalOwnTip + tr('node.spent.tip') + ' · ' + pricesTip();
-        const moneyTip = totalOwnTip + tr('node.money.tip') + ' · ' + pricesTip();
+        const spentTip = totalOwnTip + tr('node.spent.tip') + ' · ' + PTIP;
+        const moneyTip = totalOwnTip + tr('node.money.tip') + ' · ' + PTIP;
         const open = COLLAPSED.has(s.id) ? false : EXPANDED.has(s.id) ? true : (depth < 2 || hasSub && kids.length <= 6);
         const heartNow = NOW || Date.now();
         const [ew0, ew1] = ecgWindow(heartNow), ecgO = {win: Math.max(1, ew1 - ew0)};
-        const heart = (s.active && ew1 === heartNow) || (s.updated >= ew0 && (s.created || 0) <= ew1)
-            ? `<svg class="ttlbg" viewBox="0 0 34 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${ecgPoints(s.beats, ew1, ecgO)}"/><path d="${ecgRises(s.beats, ew1, ecgO)}"/></svg>`
-            : '';
-        const ttlTip = s.active ? `${s.title} · ${tr('node.active.tip')} · ${tr('node.active.updated', {ago: dur(heartNow - s.updated)})}` : s.title;
+        let heart = '';
+        if ((s.active && ew1 === heartNow) || (s.updated >= ew0 && (s.created || 0) <= ew1)) {
+            const ec = ecgSpans(s.beats, ew1, ecgO);
+            heart = `<svg class="ttlbg" viewBox="0 0 34 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${ecgPointsOf(ec)}"/><path d="${ecgRisesOf(ec)}"/></svg>`;
+        }
+        if (s.active) ACT_TIPS.push([s.id, `${s.title} · ${tr('node.active.tip')} · ${tr('node.active.updated', {ago: dur(heartNow - s.updated)})}`]);
         const hl = hotLevel(s.maxctx, HOT.warn, HOT.crit);
         const at = nodeAttn(s, open);
         const atCls = at && at.kind ? ` attn attn-${at.kind}` : '';
@@ -4019,7 +4072,7 @@
     ${depth === 1 ? `<span class="star${CHK.marked.has(s.id) ? ' on' : ''}" data-id="${esc(s.id)}" onclick="chkToggle(event)" title="${esc(tr('favourites.title'))}">${CHK.marked.has(s.id) ? '★' : '☆'}</span>` : '<span class="chkcol"></span>'}
     <span class="val v-idx" title="${when(s.created)}">${ORDER.get(s.id) || '·'}</span>
     <span class="tgl${hasSub ? ' on' : ''}"${hasSub ? ` title="${esc(tr('node.toggle.tip'))}"` : ''}>${hasSub ? (open ? '−' : '+') : ''}</span>
-    <span class="ttl" title="${esc(ttlTip)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
+    <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
     ${s.model ? `<span class="badge">${esc(modelName(s.model))}</span>` : ''}
     <span class="vals"><span class="val v-dur" title="${tr('node.dur.tip')}">${s.dur < 0 ? '' : dur(s.dur)}</span><span class="vbar" title="${tr('node.ctx.tip')}"><span style="width:${s.maxctx ? ctxPct : 0}%"></span></span><span class="val v-ctx" title="${tr('node.ctx.tip')}">${s.maxctx ? `<span class="ctxsize">${fmt(s.maxctx)}</span>` : ''}</span></span><span class="vbar amber" title="${spentTip}"><span style="width:${spent ? tokPct : 0}%"></span></span><span class="val v-tok" title="${spentTip}"><b>${fmt(spent)}</b>${hasKids ? `<span class="own-part">(${fmt(own)})</span>` : ''}</span><span class="vbar green" title="${moneyTip}"><span style="width:${money ? monPct : 0}%"></span></span><span class="val v-money" title="${moneyTip}"><b>${fmtMoney(money)}</b>${hasKids ? `<span class="own-part">(${fmtMoney(ownMoney)})</span>` : ''}</span></span></div>`;
         if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav)).join('')}</ul>`;
@@ -4082,13 +4135,20 @@
             VISIBLE = [];
             return `<div class="empty">${tr('calls.empty')}</div>`;
         }
+        const byMid = new Map();
+        SEGS.forEach((x, i) => {
+            if (!x.mid) return;
+            let l = byMid.get(x.mid);
+            if (!l) byMid.set(x.mid, l = []);
+            l.push(i);
+        });
         const kids = segsByCall(), found = visibleCallRows(calls, callFilter, c => when(c.time));
         // the first call always stays: it carries the context pie, and a
         // subagent's first call is short and not human-triggered, so SEG_MIN
         // would hide it
         const vis = found.filter(r => r.n === 1 || callShown(calls[r.n - 1], kids));
         vis.forEach(r => {
-            r.dur = stepDur(calls[r.n - 1]);
+            r.dur = stepDur(calls[r.n - 1], byMid.get(r.mid));
             r.tokeq = tokEqOf(r);
             r.money = costT(r, r.model);
         });
@@ -4102,13 +4162,18 @@
             out: c.out, reason: c.reason, in: c.in, cr: c.cr, cw: c.cw || 0
         }));
         const mx = k => vis.reduce((m, r) => Math.max(m, r[k]), 1);
-        const mCtx = mx('ctx'), mD = Math.max(1, ...vis.map(r => r.delta)),
+        const mCtx = mx('ctx'), mD = mx('delta'),
             mOut = mx('out'), mRn = mx('reason'), mIn = mx('in'), mCr = mx('cr'), mTq = mx('tokeq'), mMon = mx('money');
         const bar = (v, m, cls) => `<span class="vbar${cls ? ' ' + cls : ''}"><span style="width:${v > 0 ? Math.max(2, v / m * 100) : 0}%"></span></span>`;
-        const segMax = Math.max(1, ...SEGS.map(x => x.end - x.start), ...calls.map(c => c.dur || 0), ...calls.map((c, i) => {
+        // a spread of a long array into Math.max can overflow the argument stack
+        let segMax = 1;
+        for (const x of SEGS) if (x.end - x.start > segMax) segMax = x.end - x.start;
+        calls.forEach((c, i) => {
+            if ((c.dur || 0) > segMax) segMax = c.dur;
             const w = waitSpan(calls, i);
-            return w ? w.end - w.start : 0;
-        }), ...(k === 'dur' ? vis.map(r => r.dur) : []));
+            if (w && w.end - w.start > segMax) segMax = w.end - w.start;
+        });
+        if (k === 'dur') for (const r of vis) if (r.dur > segMax) segMax = r.dur;
         // newest first: the wait before a call goes under it, unlisted spans on top;
         // waits sit between calls, so a sort by value drops them
         const rev = k === 'num' && !CSORT.asc, chrono = !k || k === 'num', tail = (kids[''] || []).map(i => segRow(i, segMax)).join('');
@@ -4122,7 +4187,7 @@
             const ks = kids[r.mid] || [], open = segIsOpen(r.mid);
             rows += `<tr data-mid="${esc(r.mid)}" data-go="c:${esc(r.mid)}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${tip}"` : ''} onclick="callPick('${esc(r.mid)}')">
   <td class="num">${r.n === 1 ? `<span class="ctxic" title="${esc(tr('ctx.btn.tip'))}" onclick="event.stopPropagation(); ctxCall(0)">🥧</span>` : ''}${r.n}${r.hu ? humIcon(r.hu) : ''}${r.ask ? askIcon() : ''}</td>
-  <td class="num sep">${callSearch(calls, r.n - 1) ? searchIcon('calls.search.tip') : ''}${k === 'dur' && r.dur !== (calls[r.n - 1].dur || 0)
+  <td class="num sep">${callSearch(calls, r.n - 1, byMid) ? searchIcon('calls.search.tip') : ''}${k === 'dur' && r.dur !== (calls[r.n - 1].dur || 0)
         ? durCell(r.dur, segMax, 'ai', tr('calls.dur.step.tip', {t: dur(r.dur), c: dur(calls[r.n - 1].dur || 0)}))
         : durCell(calls[r.n - 1].dur || 0, segMax, 'ai')}</td>
   <td class="num sep">${bar(r.ctx, mCtx)}<b class="ctxsize">${fmt(r.ctx)}</b></td>
@@ -4180,8 +4245,9 @@
 
     // stepDur is the wall-clock time of an AI call together with the tools,
     // subagents and waits it issued (its sub-rows); overlaps count once.
-    function stepDur(c) {
-        const iv = SEGS.filter(x => x.mid === c.mid && x.end > x.start).map(x => [x.start, x.end]);
+    function stepDur(c, idx) {
+        const segs = idx ? idx.map(i => SEGS[i]) : SEGS.filter(x => x.mid === c.mid);
+        const iv = segs.filter(x => x.end > x.start).map(x => [x.start, x.end]);
         if (c.dur > 0) iv.push([callEnd(c) - c.dur, callEnd(c)]);
         iv.sort((a, b) => a[0] - b[0]);
         let t = 0, e = -Infinity;
@@ -4200,10 +4266,20 @@
 
     // callSearch reports whether calls[i] was fed only searches: the tool runs
     // issued by the call before it (its input in the call popup) all searchOnly.
-    function callSearch(calls, i) {
+    function callSearch(calls, i, byMid) {
         if (i < 1 || calls[i].hu) return false;
-        const ts = SEGS.filter(x => x.mid === calls[i - 1].mid);
-        return ts.length > 0 && ts.every(x => x.kind === 'tool' && searchOnly(x.name, x.input));
+        const idx = byMid && byMid.get(calls[i - 1].mid);
+        const ts = idx ? idx.map(j => SEGS[j]) : SEGS.filter(x => x.mid === calls[i - 1].mid);
+        return ts.length > 0 && ts.every(x => x.kind === 'tool' && segSearchOnly(x));
+    }
+
+    // searchOnly parses the command with regexes; a span's verdict never
+    // changes, so cache it on the span object (callSearch and segRow both ask)
+    const SEG_SEARCH = new WeakMap();
+    function segSearchOnly(x) {
+        let v = SEG_SEARCH.get(x);
+        if (v === undefined) SEG_SEARCH.set(x, v = searchOnly(x.name, x.input));
+        return v;
     }
     const segIcon = kind => `<svg class="seg-ic" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><use href="#${SEG_IC[kind] || 'seg-tool'}"/></svg>`;
 
@@ -4259,7 +4335,7 @@
     // segDlg with the details.
     function segRow(i, mx) {
         const x = SEGS[i], d = x.end - x.start, rt = ` title="${tr('calls.seg.details')}"`;
-        return `<tr class="segrow" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && searchOnly(x.name, x.input) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x))}</td><td colspan="8" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${x.run ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
+        return `<tr class="segrow" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && segSearchOnly(x) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x))}</td><td colspan="8" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${x.run ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
     }
 
     function segDlg(i, ev) {
@@ -4576,10 +4652,23 @@
         const cuts = [...new Set([t0, t1, ...spans.flatMap(x => [x.start, x.end])])].filter(t => t >= t0 && t <= t1).sort((a, b) => a - b);
         const rank = {ai: 0, tool: 1, human: 2, sub: 3};
         const out = [];
+        // sweep the cut points keeping only the covering spans active (in their
+        // original order, so rank ties resolve exactly as a full scan would);
+        // scanning every span per interval is quadratic on long sessions
+        const ev = spans.map((x, i) => ({x, i})).filter(o => o.x.start < o.x.end).sort((a, b) => a.x.start - b.x.start);
+        let j = 0;
+        const active = [];
         for (let i = 0; i + 1 < cuts.length; i++) {
             const a = cuts[i], b = cuts[i + 1];
+            while (j < ev.length && ev[j].x.start <= a) {
+                const o = ev[j++];
+                let k = active.length;
+                while (k > 0 && active[k - 1].i > o.i) k--;
+                active.splice(k, 0, o);
+            }
+            for (let k = active.length - 1; k >= 0; k--) if (active[k].x.end < b) active.splice(k, 1);
             let best = null;
-            for (const x of spans) if (x.start <= a && x.end >= b && (!best || rank[x.kind] < rank[best.kind])) best = x;
+            for (const o of active) { const x = o.x; if (x.start <= a && (!best || rank[x.kind] < rank[best.kind])) best = x; }
             const kind = best ? best.kind : 'unk', n = best && best.n || 0, go = best && best.go || '', name = best && best.name || '';
             const last = out[out.length - 1];
             if (last && last.kind === kind && last.n === n && last.go === go && last.name === name && last.end === a) last.end = b;
@@ -4616,7 +4705,12 @@
     // title, when given, names the bar at the start of its legend.
     function timeSplit(spans, title) {
         if (!spans.length) return '';
-        const t0 = Math.min(...spans.map(x => x.start)), t1 = Math.max(...spans.map(x => x.end)), all = Math.max(1, t1 - t0);
+        let t0 = Infinity, t1 = -Infinity;
+        for (const x of spans) {
+            if (x.start < t0) t0 = x.start;
+            if (x.end > t1) t1 = x.end;
+        }
+        const all = Math.max(1, t1 - t0);
         const tot = {}, tools = {};
         chartSegments(spans, t0, t1).forEach(x => {
             tot[x.kind] = (tot[x.kind] || 0) + x.end - x.start;
@@ -4653,9 +4747,21 @@
     }
 
     // pinChart puts the calls table's sticky header right under the stuck chart.
+    // Reading offsetHeight right after an innerHTML write forces a synchronous
+    // style+layout pass; a ResizeObserver reports the height after the regular
+    // layout instead, and also tracks later changes (fonts, zoom, legend folds).
+    let stickRO = null;
     function pinChart() {
         const st = document.querySelector('#calls .dstick'), sc = document.querySelector('#dscroll');
-        if (sc && sc.style) sc.style.setProperty('--dstick', (st ? st.offsetHeight : 0) + 'px');
+        if (!sc || !sc.style || typeof sc.style.setProperty !== 'function') return;
+        if (typeof ResizeObserver === 'function') {
+            if (stickRO) stickRO.disconnect();
+            if (!st) return void sc.style.setProperty('--dstick', '0px');
+            stickRO = new ResizeObserver(() => sc.style.setProperty('--dstick', st.offsetHeight + 'px'));
+            stickRO.observe(st);
+        } else {
+            sc.style.setProperty('--dstick', (st ? st.offsetHeight : 0) + 'px');
+        }
     }
 
     window.addEventListener('resize', pinChart);
@@ -4677,14 +4783,21 @@
             TREE_SPANS = null;
             return;
         }
+        let changed = false;
         await Promise.all(kids.map(async k => {
             const c = KID_SPANS[k.id];
             if (c && c.updated === k.updated) return;
             const j = await getJson('/api/calls/' + encodeURIComponent(k.id));
-            if (j) KID_SPANS[k.id] = {updated: k.updated, spans: chartSpans(j.calls || [], j.segs || [])};
+            if (j) {
+                KID_SPANS[k.id] = {updated: k.updated, spans: chartSpans(j.calls || [], j.segs || [])};
+                changed = true;
+            }
         }));
         if (sel !== id) return;
-        TREE_SPANS = {id, spans: kids.flatMap(k => KID_SPANS[k.id] ? KID_SPANS[k.id].spans : [])};
+        // skip the table rebuild when neither the subtree nor its spans changed
+        const key = kids.map(k => k.id + ':' + k.updated).join(',');
+        if (!changed && TREE_SPANS && TREE_SPANS.id === id && TREE_SPANS.key === key) return;
+        TREE_SPANS = {id, key, spans: kids.flatMap(k => KID_SPANS[k.id] ? KID_SPANS[k.id].spans : [])};
         refreshCalls();
     }
 
@@ -4697,7 +4810,11 @@
 
     function durChart(spans) {
         if (!spans.length) return '';
-        const t0 = Math.min(...spans.map(x => x.start)), t1 = Math.max(...spans.map(x => x.end));
+        let t0 = Infinity, t1 = -Infinity;
+        for (const x of spans) {
+            if (x.start < t0) t0 = x.start;
+            if (x.end > t1) t1 = x.end;
+        }
         const all = chartSegments(spans, t0, t1);
         const long = all.filter(x => x.end - x.start >= CHART_LONG);
         const lw = long.length ? Math.min(CHART_LONG_W, CHART_LONG_MAX / long.length) : 0;
@@ -4711,7 +4828,8 @@
             at += x.w;
         });
         const segs = all.filter(x => CHART_ON[x.kind]);
-        const mD = Math.max(1, ...segs.filter(x => !x.long).map(x => x.end - x.start));
+        let mD = 1;
+        for (const x of segs) if (!x.long && x.end - x.start > mD) mD = x.end - x.start;
         const bars = segs.map(x => {
             const d = x.end - x.start;
             const sg = x.go.startsWith('s:') ? SEGS[+x.go.slice(2)] : null;
@@ -4725,17 +4843,24 @@
     }
 
     // dtipMove shows the data-tip of the bar under the mouse in #dtip,
-    // kept inside the window.
+    // kept inside the window. Positioned by transform (compositor-only, no
+    // per-mousemove invalidation); size is measured only when the text changes,
+    // not on every mousemove.
+    let dtipW = 0, dtipH = 0;
     function dtipMove(e) {
         const t = document.querySelector('#dtip');
         const b = e.target.closest && e.target.closest('[data-tip]');
         if (!b) return void (t.hidden = true);
-        if (t.textContent !== b.dataset.tip) t.textContent = b.dataset.tip;
+        if (t.textContent !== b.dataset.tip) {
+            t.textContent = b.dataset.tip;
+            t.hidden = false;
+            dtipW = t.offsetWidth;
+            dtipH = t.offsetHeight;
+        }
         t.hidden = false;
-        const x = Math.min(e.clientX + 12, innerWidth - t.offsetWidth - 4);
-        const y = e.clientY + 16 + t.offsetHeight > innerHeight ? e.clientY - 8 - t.offsetHeight : e.clientY + 16;
-        t.style.left = Math.max(4, x) + 'px';
-        t.style.top = Math.max(4, y) + 'px';
+        const x = Math.max(4, Math.min(e.clientX + 12, innerWidth - dtipW - 4));
+        const y = e.clientY + 16 + dtipH > innerHeight ? e.clientY - 8 - dtipH : e.clientY + 16;
+        t.style.transform = `translate(${x}px, ${y}px)`;
     }
 
     if (typeof document.addEventListener === 'function') document.addEventListener('mousemove', dtipMove);
@@ -4954,7 +5079,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             if (!r.ok) throw new Error('HTTP ' + r.status);
             return await r.json();
         } catch (e) {
-            if (errEl) errEl.innerHTML = tr('load.fail', {msg: esc(e.message)});
+            if (errEl) setHtml(errEl, tr('load.fail', {msg: esc(e.message)}));
             return null;
         }
     }
@@ -5132,12 +5257,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         if (sel) sel.removeAllRanges();
         toggleNode(nd);
     });
-    document.querySelector('#refresh').addEventListener('click', load);
+    const refreshBtn = document.querySelector('#refresh');
+    if (refreshBtn) refreshBtn.addEventListener('click', load);
 
     let refreshLeft = 5;
 
     function refreshLabel() {
         const b = document.querySelector('#refresh');
+        if (!b) return;
         const n = document.querySelector('#refnum');
         if (n) n.textContent = refreshLeft; else b.textContent = refreshLeft;
         b.title = tr('refresh.title', {n: refreshLeft});
@@ -5315,8 +5442,8 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     // Each poll compares the sessions' live states (node.state) with the
     // previous poll's. A session that starts asking a question (ask) or waiting
     // for a permission (perm), or a root session whose whole subtree went idle
-    // (done), gets an ATTN mark: a sound plays once and its row blinks until
-    // clicked. A mark also goes away once its reason is gone (the human answered
+    // (done), gets an ATTN mark: a sound plays once and its row stays
+    // highlighted until clicked. A mark also goes away once its reason is gone (the human answered
     // in the terminal, a new turn started). The first poll after page load only
     // records the baseline.
     const ALERT_KEY = 'alerts';
@@ -5607,7 +5734,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
 
     async function load() {
         const sp = document.querySelector('#refresh');
-        sp.classList.add('busy');
+        if (sp) sp.classList.add('busy');
         refreshLeft = 5;
         refreshLabel();
         try {
@@ -5619,7 +5746,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             if (j && j.error === 'db_not_found') {
                 TREE = [];
                 computeOrder();
-                document.querySelector('#tree').innerHTML = `<div class="empty">${esc(tr('db.notfound'))}</div>`;
+                setHtml(document.querySelector('#tree'), `<div class="empty">${esc(tr('db.notfound'))}</div>`);
                 syncGearStats();
                 await refreshDbState();
                 return;
@@ -5639,7 +5766,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
                 if (!sel) autoSelect();
             }
         } finally {
-            sp.classList.remove('busy');
+            if (sp) sp.classList.remove('busy');
         }
     }
 
@@ -5695,11 +5822,13 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         opencode: tr('prov.opencode'), folder: tr('prov.folder')})[n] || n;
 
     // provIcon is the small mark of the provider serving a session (empty when unknown).
+    // A CSS background shares one cached decoded image across tree rebuilds;
+    // fresh <img> elements each trigger an async decode and a full re-render.
     function provIcon(p) {
         if (!p) return '';
         const tip = esc(provLabel(p));
         return PROV_ICONS.has(p)
-            ? `<img class="provic" src="/icons/${esc(p)}.svg" alt="${tip}" title="${tip}">`
+            ? `<span class="provic" role="img" aria-label="${tip}" title="${tip}" style="background-image:url('/icons/${esc(p)}.svg')"></span>`
             : `<span class="provic provltr" title="${tip}">${esc(p.slice(0, 1))}</span>`;
     }
 

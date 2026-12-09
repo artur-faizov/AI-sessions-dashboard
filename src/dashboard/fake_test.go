@@ -65,10 +65,19 @@ func (f *fakeProvider) BuildTreeBeats(nowMS, _ int64) ([]*provider.SessionNode, 
 }
 
 func (f *fakeProvider) BuildTree(int64) ([]*provider.SessionNode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.tree == nil {
 		return []*provider.SessionNode{}, nil
 	}
 	return f.tree, nil
+}
+
+// setTree swaps the served tree under the lock (background refreshes read it).
+func (f *fakeProvider) setTree(ns []*provider.SessionNode) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tree = ns
 }
 
 func (f *fakeProvider) SessionCalls(sid string) ([]provider.CallRec, error) {
