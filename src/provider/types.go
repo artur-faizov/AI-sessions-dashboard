@@ -51,6 +51,15 @@ type SubtreeSums struct {
 	Cw     int64 `json:"cw"`
 }
 
+// Add accumulates o into s.
+func (s *SubtreeSums) Add(o SubtreeSums) {
+	s.In += o.In
+	s.Out += o.Out
+	s.Reason += o.Reason
+	s.Cr += o.Cr
+	s.Cw += o.Cw
+}
+
 // Trig is the kind of human input that triggered an AI call: typed text, an
 // answered question tool, a plan approval, or an attached image. The zero
 // value means the call was not triggered by human input.

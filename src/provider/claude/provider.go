@@ -21,8 +21,9 @@ type Provider struct {
 var _ provider.Provider = (*Provider)(nil)
 
 type cachedFile struct {
-	mtime  int64
-	parsed *claudeFile
+	info   os.FileInfo
+	offset int64
+	p      *claudeParser
 }
 
 // New resolves the projects dir: CLAUDE_PROJECTS_DIR, else ~/.claude/projects.
@@ -40,14 +41,7 @@ func New() *Provider {
 func (*Provider) Name() string { return "claude" }
 
 // available reports whether the projects dir exists; the error names the path.
-func (c *Provider) Available() error { return dirAt(c.root.Get()) }
-
-func dirAt(path string) error {
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return nil
-	}
-	return fmt.Errorf("directory not found: %s", path)
-}
+func (c *Provider) Available() error { return provider.DirAt(c.root.Get()) }
 
 func (c *Provider) DataPath() string     { return c.root.Get() }
 func (c *Provider) DefaultPath() string  { return c.root.Default() }
@@ -58,7 +52,7 @@ func (*Provider) FatalWhenMissing() bool { return true }
 func (*Provider) PathSwitchable() bool   { return true }
 func (c *Provider) Candidates() []string { return []string{c.root.Default()} }
 func (c *Provider) SetDataPath(path string) error {
-	if err := c.root.Switch(path, dirAt); err != nil {
+	if err := c.root.Switch(path, provider.DirAt); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -76,6 +70,8 @@ func (c *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 }
 
 func (c *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f := c.findSessionFile(sid)
 	if f == nil {
 		return nil, fmt.Errorf("session not found: %s", sid)
@@ -87,6 +83,8 @@ func (c *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
 // subagent span per child transcript. Tools still running are included while
 // a Claude Code process runs the session.
 func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idx := c.scanIndex()
 	s := idx.lookup(sid)
 	if s == nil {
@@ -119,6 +117,8 @@ func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 }
 
 func (c *Provider) SessionPrompt(sid string) ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f := c.findSessionFile(sid)
 	if f == nil {
 		return nil, fmt.Errorf("session not found: %s", sid)
@@ -127,6 +127,8 @@ func (c *Provider) SessionPrompt(sid string) ([]string, error) {
 }
 
 func (c *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for _, s := range c.scanIndex().all() {
 		if res, ok := s.file.trigger(mid); ok {
 			return res, nil
@@ -138,6 +140,8 @@ func (c *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
 // SessionTriggers resolves the triggers of all the given calls of one session
 // with a single index scan (CallTrigger scans the whole projects dir per call).
 func (c *Provider) SessionTriggers(sid string, calls []provider.CallRec) (map[string]*provider.TriggerResp, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f := c.findSessionFile(sid)
 	if f == nil {
 		return nil, fmt.Errorf("session not found: %s", sid)

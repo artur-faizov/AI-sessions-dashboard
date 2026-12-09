@@ -85,6 +85,8 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 }
 
 func (p *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	s, agentID, ok := p.lookupNode(sid)
 	if !ok {
 		return nil, fmt.Errorf("session not found: %s", sid)
@@ -93,6 +95,8 @@ func (p *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
 }
 
 func (p *Provider) SessionPrompt(sid string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	s, agentID, ok := p.lookupNode(sid)
 	if !ok {
 		return nil, fmt.Errorf("session not found: %s", sid)
@@ -101,6 +105,8 @@ func (p *Provider) SessionPrompt(sid string) ([]string, error) {
 }
 
 func (p *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for _, s := range p.scan() {
 		if res, ok := s.trigger(mid); ok {
 			return res, nil

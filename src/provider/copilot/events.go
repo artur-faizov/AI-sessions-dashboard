@@ -1,15 +1,14 @@
 package copilot
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
+
+	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
 // --- per-session model ---
@@ -54,15 +53,7 @@ type stream struct {
 }
 
 func (st *stream) touch(ms int64) {
-	if ms == 0 {
-		return
-	}
-	if st.firstMS == 0 || ms < st.firstMS {
-		st.firstMS = ms
-	}
-	if ms > st.lastMS {
-		st.lastMS = ms
-	}
+	provider.TouchMS(ms, &st.firstMS, &st.lastMS)
 }
 
 type subagent struct {
@@ -93,7 +84,6 @@ type session struct {
 	id         string
 	dir        string
 	ws         workspace
-	wsOK       bool
 	startCwd   string
 	startModel string
 	startMS    int64
@@ -219,43 +209,7 @@ type rawShutdown struct {
 
 // --- parsing ---
 
-func parseMS(ts string) int64 {
-	if ts == "" {
-		return 0
-	}
-	t, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return 0
-	}
-	return t.UnixMilli()
-}
-
-// parseSession streams events.jsonl into a session model. Lines that are not
-// JSON, and event types the dashboard does not use, are skipped.
-func parseSession(id, dir string) *session {
-	s := newSession(id, dir)
-	s.ws, s.wsOK = readWorkspace(filepath.Join(dir, "workspace.yaml"))
-	f, err := os.Open(filepath.Join(dir, "events.jsonl"))
-	if err != nil {
-		return s
-	}
-	defer f.Close()
-	r := bufio.NewReaderSize(f, 256*1024)
-	pending := map[string]*rawToolStart{}
-	for {
-		line, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			s.apply(line, pending)
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			break
-		}
-	}
-	return s
-}
+func parseMS(ts string) int64 { return provider.ParseMS(ts) }
 
 func (s *session) apply(line []byte, pending map[string]*rawToolStart) {
 	var ev rawEvent
@@ -263,14 +217,7 @@ func (s *session) apply(line []byte, pending map[string]*rawToolStart) {
 		return
 	}
 	ts := parseMS(ev.Timestamp)
-	if ts > 0 {
-		if s.firstMS == 0 || ts < s.firstMS {
-			s.firstMS = ts
-		}
-		if ts > s.lastMS {
-			s.lastMS = ts
-		}
-	}
+	provider.TouchMS(ts, &s.firstMS, &s.lastMS)
 	switch ev.Type {
 	case "session.start":
 		var d rawSessionStart
@@ -448,14 +395,15 @@ func (s *session) resolveParents() {
 // --- discovery and caching ---
 
 type cachedSession struct {
-	mtime  int64
-	size   int64
-	wsTime int64
-	parsed *session
+	info    os.FileInfo
+	offset  int64
+	wsTime  int64
+	parsed  *session
+	pending map[string]*rawToolStart
 }
 
 // scan parses every <root>/session-state/<id>/events.jsonl, reusing cached
-// parses keyed by path, mtime and size.
+// parses and parsing only the newly appended tail. Called with p.mu held.
 func (p *Provider) scan() []*session {
 	entries, err := os.ReadDir(p.stateDir())
 	if err != nil {
@@ -474,6 +422,11 @@ func (p *Provider) scan() []*session {
 	return out
 }
 
+// loadSession parses a session's events.jsonl, caching by file identity and
+// parsing only the newly appended tail; a truncated or rewritten file is
+// re-parsed from the start. An unterminated trailing line stays at offset
+// until its newline arrives. workspace.yaml is re-read when its mtime changes.
+// Called with p.mu held.
 func (p *Provider) loadSession(id string) *session {
 	dir := filepath.Join(p.stateDir(), id)
 	path := filepath.Join(dir, "events.jsonl")
@@ -481,25 +434,33 @@ func (p *Provider) loadSession(id string) *session {
 	if err != nil || info.IsDir() {
 		return nil
 	}
+	wsPath := filepath.Join(dir, "workspace.yaml")
 	var wsTime int64
-	if wi, err := os.Stat(filepath.Join(dir, "workspace.yaml")); err == nil {
+	if wi, err := os.Stat(wsPath); err == nil {
 		wsTime = wi.ModTime().UnixNano()
 	}
-	mtime, size := info.ModTime().UnixNano(), info.Size()
-	p.mu.Lock()
-	if c, ok := p.cache[path]; ok && c.mtime == mtime && c.size == size && c.wsTime == wsTime {
-		p.mu.Unlock()
-		return c.parsed
-	}
-	p.mu.Unlock()
-	s := parseSession(id, dir)
-	s.resolveParents()
-	p.mu.Lock()
 	if p.cache == nil {
 		p.cache = map[string]cachedSession{}
 	}
-	p.cache[path] = cachedSession{mtime: mtime, size: size, wsTime: wsTime, parsed: s}
-	p.mu.Unlock()
+	c := p.cache[path]
+	if provider.FileRewritten(c.info, info) {
+		c = cachedSession{parsed: newSession(id, dir), pending: map[string]*rawToolStart{}}
+	}
+	s := c.parsed
+	if c.info == nil || c.wsTime != wsTime {
+		s.ws, _ = readWorkspace(wsPath)
+		c.wsTime = wsTime
+	}
+	if !provider.FileUnchanged(c.info, info) {
+		c.offset = provider.TailFile(path, c.offset, func(b []byte) {
+			if len(bytes.TrimSpace(b)) > 0 {
+				s.apply(b, c.pending)
+			}
+		})
+		c.info = info
+		s.resolveParents()
+	}
+	p.cache[path] = c
 	return s
 }
 

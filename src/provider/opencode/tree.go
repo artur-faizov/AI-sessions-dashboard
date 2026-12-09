@@ -8,8 +8,6 @@ import (
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
-type nullable = sql.NullString
-
 func ns(v sql.NullString) any {
 	if !v.Valid {
 		return nil
@@ -37,8 +35,6 @@ func num(v any) int64 {
 	case json.Number:
 		i, _ := t.Int64()
 		return i
-	case string:
-		return 0
 	}
 	return 0
 }
@@ -53,15 +49,12 @@ func sub(m map[string]any, key string) map[string]any {
 	return nil
 }
 
-// sessionBeats returns the session's own AI calls (sent, finished) since sinceMs.
-// A call still in flight has no completion time yet and ends at 0; only the
-// last call of an active session can be in flight, other unfinished ones were
-// abandoned and are dropped.
-func sessionBeats(st *store, sessionID string, sinceMs int64, active bool) ([]provider.Beat, error) {
-	msgs, err := st.messages(sessionID, sinceMs)
-	if err != nil {
-		return nil, err
-	}
+// beatsFromMsgs extracts the session's AI calls (sent, finished) from its
+// messages: completed beats in send order, plus the trailing unfinished one
+// (inflight, zero when there is none). A call still in flight has no
+// completion time yet and ends at 0; only the last call of a session can be
+// in flight, other unfinished ones were abandoned and are dropped.
+func beatsFromMsgs(msgs []msg) (completed []provider.Beat, inflight provider.Beat) {
 	var beats []provider.Beat
 	for _, m := range msgs {
 		d := m.d
@@ -77,67 +70,76 @@ func sessionBeats(st *store, sessionID string, sinceMs int64, active bool) ([]pr
 		}
 	}
 	sort.Slice(beats, func(i, j int) bool { return beats[i][0] < beats[j][0] })
-	kept := beats[:0]
 	for i, b := range beats {
-		if b[1] != 0 || active && i == len(beats)-1 {
-			kept = append(kept, b)
+		if b[1] != 0 {
+			completed = append(completed, b)
+		} else if i == len(beats)-1 {
+			inflight = b
 		}
 	}
-	return kept, nil
+	return completed, inflight
 }
 
-func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache) ([]*provider.SessionNode, error) {
+// clipBeats cuts cached whole-history beats to the window starting at sinceMs;
+// the unfinished trailing call is kept only for an active session. The cached
+// slices are never modified.
+func clipBeats(completed []provider.Beat, inflight provider.Beat, sinceMs int64, active bool) []provider.Beat {
+	out := []provider.Beat{}
+	for _, b := range completed {
+		if b[0] >= sinceMs {
+			out = append(out, b)
+		}
+	}
+	if active && inflight[0] > 0 && inflight[0] >= sinceMs {
+		out = append(out, inflight)
+	}
+	return out
+}
+
+func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache, vers map[string]sessVer) ([]*provider.SessionNode, error) {
 	st, err := openStore(pool)
 	if err != nil {
 		return nil, err
 	}
+	st.vers = vers
 	srows, err := st.sessions()
 	if err != nil {
 		return nil, err
 	}
 	nodes := map[string]*provider.SessionNode{}
 	for _, r := range srows {
-		var (
-			id, dir                                   = r.id, r.dir
-			parent, title, agent, model               = r.parent, r.title, r.agent, r.model
-			in, out, reason, cr, cw, created, updated = r.in, r.out, r.reason, r.cr, r.cw, r.created, r.updated
-		)
 		var modelV any
-		if model.Valid {
-			modelV = model.String
+		if r.model.Valid {
+			modelV = r.model.String
 			var parsed any
-			if json.Unmarshal([]byte(model.String), &parsed) == nil {
+			if json.Unmarshal([]byte(r.model.String), &parsed) == nil {
 				modelV = parsed
 			}
 		}
-		upd := updated
 		n := &provider.SessionNode{
-			ID:       id,
-			Parent:   ns(parent),
-			Title:    titleString(title),
-			Agent:    ns(agent),
+			ID:       r.id,
+			Parent:   ns(r.parent),
+			Title:    titleString(r.title),
+			Agent:    ns(r.agent),
 			Model:    modelV,
-			Dir:      dir,
-			In:       in,
-			Out:      out,
-			Reason:   reason,
-			Cr:       cr,
-			Cw:       cw,
-			Created:  created,
-			Updated:  upd,
-			Active:   upd > 0 && nowMS-upd < provider.ActiveWindowMS,
-			Dur:      upd - created,
+			Dir:      r.dir,
+			In:       r.in,
+			Out:      r.out,
+			Reason:   r.reason,
+			Cr:       r.cr,
+			Cw:       r.cw,
+			Created:  r.created,
+			Updated:  r.updated,
+			Active:   r.updated > 0 && nowMS-r.updated < provider.ActiveWindowMS,
+			Dur:      max(r.updated-r.created, 0),
 			Beats:    []provider.Beat{},
 			Children: []*provider.SessionNode{},
 			Source:   "opencode",
 		}
-		if k := modelKey(model); k != "" {
-			n.ByModel = map[string]*provider.SubtreeSums{k: {In: in, Out: out, Reason: reason, Cr: cr, Cw: cw}}
+		if k := modelKey(r.model); k != "" {
+			n.ByModel = map[string]*provider.SubtreeSums{k: {In: r.in, Out: r.out, Reason: r.reason, Cr: r.cr, Cw: r.cw}}
 		}
-		nodes[id] = n
-		if n := nodes[id]; n.Dur < 0 {
-			n.Dur = 0
-		}
+		nodes[r.id] = n
 	}
 
 	var roots []*provider.SessionNode
@@ -152,6 +154,7 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache) ([]*provider
 	}
 
 	keep := make(map[string]bool, len(nodes))
+	facts := make(map[string]sessFacts, len(nodes))
 	for _, n := range nodes {
 		f, err := sessionFactsCached(st, n.ID, cc)
 		if err != nil {
@@ -160,63 +163,41 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache) ([]*provider
 		n.MaxCtx = f.maxCtx
 		n.Dur = provider.ActiveDur(n.Dur, f.calls)
 		keep[n.ID] = true
+		facts[n.ID] = f
 	}
 	cc.prune(keep)
 
 	provider.DropClosed(roots, provider.ProcDirs("opencode"))
 	var children map[string][]int64
 	for _, n := range nodes {
+		f := facts[n.ID]
 		if n.Active {
 			if children == nil {
 				children = provider.ProcChildren("opencode")
 			}
-			state, err := storeState(st, n.ID, nowMS, children[n.Dir])
-			if err != nil {
-				return nil, err
+			var d map[string]any
+			if f.last != nil {
+				d = f.last.d
 			}
-			n.State = state
+			n.State = deriveState(d, f.lastParts, nowMS, children[n.Dir])
 		}
 		if provider.WantBeats(n, beatsFrom) {
-			beats, err := sessionBeats(st, n.ID, beatsFrom, n.Active)
-			if err != nil {
-				return nil, err
-			}
-			if beats == nil {
-				beats = []provider.Beat{}
-			}
-			n.Beats = beats
+			n.Beats = clipBeats(f.beats, f.inflight, beatsFrom, n.Active)
 		}
 	}
 
-	var fill func(n *provider.SessionNode) provider.SubtreeSums
-	fill = func(n *provider.SessionNode) provider.SubtreeSums {
-		t := provider.SubtreeSums{In: n.In, Out: n.Out, Reason: n.Reason, Cr: n.Cr, Cw: n.Cw}
-		for _, c := range n.Children {
-			st := fill(c)
-			t.In += st.In
-			t.Out += st.Out
-			t.Reason += st.Reason
-			t.Cr += st.Cr
-			t.Cw += st.Cw
-			if n.ByModel == nil {
-				n.ByModel = map[string]*provider.SubtreeSums{}
-			}
-			provider.ByModelMerge(n.ByModel, c.ByModel)
-		}
-		n.Subtree = &t
-		sort.Slice(n.Children, func(i, j int) bool {
-			return (n.Children[i].Created) > (n.Children[j].Created)
-		})
-		return t
-	}
 	for _, r := range roots {
-		fill(r)
+		provider.FillSubtree(r, sortCreated)
 	}
-	sort.Slice(roots, func(i, j int) bool { return roots[i].Created > roots[j].Created })
+	sortCreated(roots)
 	if roots == nil {
 		roots = []*provider.SessionNode{}
 	}
 	return roots, nil
+}
+
+func sortCreated(ns []*provider.SessionNode) {
+	sort.Slice(ns, func(i, j int) bool { return ns[i].Created > ns[j].Created })
 }
 
 func titleString(t sql.NullString) string {

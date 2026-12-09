@@ -21,6 +21,58 @@ type Provider struct {
 	pool    *sql.DB // one pool per generation; nil until the path validates
 	cliPath string  // the --db override, kept for Candidates
 	cache   callCache
+
+	verMu   sync.Mutex
+	verGate statKey            // db+wal signature the fingerprints were built at
+	vers    map[string]sessVer // batch fingerprints, reused while the DB is unchanged
+}
+
+// statKey signatures the database and its WAL so a rebuild can tell whether
+// anything was written since the last fingerprint pass. Any commit grows or
+// touches the WAL; a checkpoint touches the main file.
+type statKey struct {
+	dbM, dbS, walM, walS int64
+}
+
+func statKeyOf(path string) statKey {
+	var k statKey
+	if fi, err := os.Stat(path); err == nil {
+		k.dbM, k.dbS = fi.ModTime().UnixNano(), fi.Size()
+	}
+	if fi, err := os.Stat(path + "-wal"); err == nil {
+		k.walM, k.walS = fi.ModTime().UnixNano(), fi.Size()
+	}
+	return k
+}
+
+// versions returns batch session fingerprints, recomputing them only when the
+// database or its WAL changed since the last pass; an idle rebuild reuses the
+// cached map without any fingerprint query.
+func (p *Provider) versions(pool *sql.DB) (map[string]sessVer, error) {
+	path, _, _ := p.current()
+	key := statKeyOf(path)
+	p.verMu.Lock()
+	defer p.verMu.Unlock()
+	if p.vers != nil && p.verGate == key {
+		return p.vers, nil
+	}
+	st, err := openStore(pool)
+	if err != nil {
+		return nil, err
+	}
+	v, err := st.batchVersions()
+	if err != nil {
+		return nil, err
+	}
+	p.vers, p.verGate = v, key
+	return v, nil
+}
+
+// clearVers drops the cached fingerprints (after a path switch).
+func (p *Provider) clearVers() {
+	p.verMu.Lock()
+	p.vers = nil
+	p.verMu.Unlock()
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -39,22 +91,28 @@ func New(cliDBPath string) *Provider {
 	return p
 }
 
-// reset swaps the active database; validPath non-empty opens the pool.
-func (p *Provider) reset(path, validPath string) {
+// swap installs a new path and pool, drops the caches and closes the old
+// pool. It must be called without p.mu held.
+func (p *Provider) swap(path string, pool *sql.DB) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.path = path
+	old := p.pool
+	p.path, p.pool = path, pool
 	p.gen++
 	p.cache.clear()
-	old := p.pool
-	p.pool = nil
+	p.clearVers()
+	p.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}
+}
+
+// reset swaps the active database; validPath non-empty opens the pool.
+func (p *Provider) reset(path, validPath string) {
+	var pool *sql.DB
 	if validPath != "" {
-		pool, _ := sql.Open("sqlite", roDSN(validPath))
-		p.pool = pool
+		pool, _ = sql.Open("sqlite", provider.RODSN(validPath))
 	}
+	p.swap(path, pool)
 }
 
 func (p *Provider) current() (string, *sql.DB, int) {
@@ -73,7 +131,7 @@ func (p *Provider) ensurePool() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.pool == nil && p.path != "" {
-		if np, err := sql.Open("sqlite", roDSN(p.path)); err == nil {
+		if np, err := sql.Open("sqlite", provider.RODSN(p.path)); err == nil {
 			p.pool = np
 		}
 	}
@@ -146,20 +204,11 @@ func (p *Provider) SetDataPath(path string) error {
 		}
 		return errors.New(msg)
 	}
-	pool, err := sql.Open("sqlite", roDSN(path))
+	pool, err := sql.Open("sqlite", provider.RODSN(path))
 	if err != nil {
 		return errors.New(path + ": " + err.Error())
 	}
-	p.mu.Lock()
-	old := p.pool
-	p.path = path
-	p.gen++
-	p.pool = pool
-	p.cache.clear()
-	p.mu.Unlock()
-	if old != nil {
-		old.Close()
-	}
+	p.swap(path, pool)
 	return nil
 }
 
@@ -169,7 +218,11 @@ func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
 
 func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) (out []*provider.SessionNode, err error) {
 	err = p.withPool(func(pool *sql.DB) error {
-		out, err = buildTree(pool, nowMS, beatsFrom, &p.cache)
+		vers, err := p.versions(pool)
+		if err != nil {
+			return err
+		}
+		out, err = buildTree(pool, nowMS, beatsFrom, &p.cache, vers)
 		return err
 	})
 	return out, err

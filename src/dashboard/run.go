@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -35,23 +36,14 @@ func runningServer() (*http.Server, net.Listener) {
 	return mainSrv, mainLn
 }
 
-func sliceContains(xs []string, s string) bool {
-	for _, x := range xs {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 // Run starts the dashboard serving the given providers merged into one view
 // and returns the exit code. PROVIDER / --provider limit it to the named ones.
 func Run(providers []provider.Provider, args []string) int {
-	if sliceContains(args, "--version") || sliceContains(args, "-version") {
+	if slices.Contains(args, "--version") || slices.Contains(args, "-version") {
 		fmt.Println(Version)
 		return 0
 	}
-	dev := sliceContains(args, "--dev") || sliceContains(args, "-dev") || sliceContains(args, "-dev=true") || sliceContains(args, "--dev=true")
+	dev := slices.Contains(args, "--dev") || slices.Contains(args, "-dev") || slices.Contains(args, "-dev=true") || slices.Contains(args, "--dev=true")
 
 	providers, explicit, err := selectProviders(providers, args)
 	if err != nil {

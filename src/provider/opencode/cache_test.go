@@ -119,3 +119,64 @@ func TestCachePrunesVanishedSessions(t *testing.T) {
 		t.Fatal("archived session must be pruned from the cache")
 	}
 }
+
+// TestBatchVersionsMatchPerSession checks the grouped fingerprint pass against
+// the per-session queries across layouts, including a session present in both
+// session and session_v2 whose legacy v1 rows must not leak into its v2
+// fingerprint.
+func TestBatchVersionsMatchPerSession(t *testing.T) {
+	path := tempDBPath(t)
+	pool := openRW(t, path)
+	defer pool.Close()
+	if _, err := pool.Exec(schemaV2); err != nil {
+		t.Fatal(err)
+	}
+	now := nowMS()
+	f := &v2fix{t: t, pool: pool}
+
+	// v1-only session with a message and a part
+	seedSession(t, pool, "v1s", now, nil, nil, nil, 1)
+	seedMsg(t, pool, "v1m", "v1s", now-1000, "assistant", true)
+	if _, err := pool.Exec(`INSERT INTO part VALUES (?,?,?,?,?,?)`,
+		"v1p", "v1m", "v1s", now-900, now-900, `{"type":"text","text":"hi"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	// v2-only session with a message and a part
+	f.session("v2s", "", now-2000, now)
+	f.msg("v2m", "v2s", "assistant", now-1000, `{"time":{"created":1000},"tokens":{"input":1,"output":1,"cache":{"read":0,"write":0}}}`)
+	f.part("v2m", "v2s", 0, "text", now-900, `{"type":"text","text":"hi"}`)
+
+	// dual-layout session: legacy v1 rows plus current v2 rows
+	seedSession(t, pool, "dual", now, nil, nil, nil, 1)
+	seedMsg(t, pool, "dualv1m", "dual", now-3000, "assistant", true)
+	if _, err := pool.Exec(`INSERT INTO part VALUES (?,?,?,?,?,?)`,
+		"dualv1p", "dualv1m", "dual", now-2900, now-2900, `{"type":"text","text":"legacy"}`); err != nil {
+		t.Fatal(err)
+	}
+	f.session("dual", "", now-2000, now)
+	f.msg("dualv2m", "dual", "assistant", now-1000, `{"time":{"created":1000},"tokens":{"input":2,"output":2,"cache":{"read":0,"write":0}}}`)
+	f.part("dualv2m", "dual", 0, "text", now-900, `{"type":"text","text":"current"}`)
+
+	st, err := openStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := st.batchVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sid := range []string{"v1s", "v2s", "dual"} {
+		per, err := st.version(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if batch[sid] != per {
+			t.Fatalf("%s: batch %+v != per-session %+v", sid, batch[sid], per)
+		}
+	}
+	// the dual session must fingerprint its v2 rows only (1 message, 1 part)
+	if d := batch["dual"]; d.msgs != 1 || d.parts != 1 {
+		t.Fatalf("dual fingerprint %+v, want v2-only 1 message / 1 part", d)
+	}
+}

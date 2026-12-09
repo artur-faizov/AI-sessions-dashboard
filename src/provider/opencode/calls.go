@@ -35,17 +35,14 @@ func sessionPrompt(pool *sql.DB, sessionID string) ([]string, error) {
 		return nil, err
 	}
 	texts := []string{}
+	total := 0
 	for _, p := range parts {
 		if p.role != "user" {
 			continue
 		}
 		if t, ok := realUserText(p.d); ok {
 			texts = append(texts, t)
-			total := 0
-			for _, x := range texts {
-				total += len([]rune(x))
-			}
-			if total > 20000 {
+			if total += len([]rune(t)); total > 20000 {
 				break
 			}
 		}
@@ -65,11 +62,7 @@ type msgParts struct {
 // tool parts on assistant messages (question). It also collects the assistant
 // messages that put a question tool to the human (in any status) and the
 // assistant text parts, in part order.
-func humanTriggers(st *store, sessionID string) (*msgParts, error) {
-	parts, err := st.parts(sessionID)
-	if err != nil {
-		return nil, err
-	}
+func humanTriggers(parts []part) *msgParts {
 	asks := map[string]bool{}
 	texts := map[string][]string{}
 	textMsgs := map[string]bool{}
@@ -112,7 +105,7 @@ func humanTriggers(st *store, sessionID string) (*msgParts, error) {
 			out[mid] = provider.TrigImage
 		}
 	}
-	return &msgParts{human: out, asks: asks, texts: texts}, nil
+	return &msgParts{human: out, asks: asks, texts: texts}
 }
 
 // sessionCalls returns one record per assistant message that recorded token usage.
@@ -121,26 +114,24 @@ func sessionCalls(pool *sql.DB, sessionID string) ([]provider.CallRec, error) {
 	if err != nil {
 		return nil, err
 	}
-	return storeCalls(st, sessionID)
-}
-
-func storeCalls(st *store, sessionID string) ([]provider.CallRec, error) {
-	calls, _, err := sessionFacts(st, sessionID)
-	return calls, err
+	f, err := sessionFacts(st, sessionID)
+	return f.calls, err
 }
 
 // sessionFacts returns one record per assistant message that recorded token
-// usage, and the session's max context size (fresh input + cache read +
-// write) across all its assistant messages.
-func sessionFacts(st *store, sessionID string) ([]provider.CallRec, int64, error) {
+// usage, the session's max context size (fresh input + cache read + write)
+// across all its assistant messages, its whole-history beats and the inputs
+// of its live state, all from one read of the session's messages and parts.
+func sessionFacts(st *store, sessionID string) (sessFacts, error) {
 	msgs, err := st.messages(sessionID, 0)
 	if err != nil {
-		return nil, 0, err
+		return sessFacts{}, err
 	}
-	mp, err := humanTriggers(st, sessionID)
+	parts, err := st.parts(sessionID)
 	if err != nil {
-		return nil, 0, err
+		return sessFacts{}, err
 	}
+	mp := humanTriggers(parts)
 	calls := []provider.CallRec{}
 	var maxCtx int64
 	var prev *msg
@@ -197,11 +188,23 @@ func sessionFacts(st *store, sessionID string) ([]provider.CallRec, int64, error
 				texts = append(texts, mp.texts[m.id]...)
 			}
 		}
-		mm := m
-		prev = &mm
+		prev = &m
 	}
 	endTurn()
-	return calls, maxCtx, nil
+	beats, inflight := beatsFromMsgs(msgs)
+	live := lastLiveMsg(msgs)
+	var lastParts []map[string]any
+	if live != nil {
+		for _, p := range parts {
+			if p.mid == live.id {
+				lastParts = append(lastParts, p.d)
+			}
+		}
+	}
+	return sessFacts{
+		calls: calls, maxCtx: maxCtx, beats: beats, inflight: inflight,
+		last: live, lastParts: lastParts, rows: st.rows,
+	}, nil
 }
 
 // sessionSegments lists the spans a session spent in tools (state start to
@@ -325,9 +328,6 @@ func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) 
 		return &provider.TriggerResp{Case: "start", Time: nil, Parts: []any{}, Reply: reply}, nil
 	}
 	pd := prev.d
-	if pd == nil {
-		pd = map[string]any{}
-	}
 	pds, err := st.partsOf(prev.id)
 	if err != nil {
 		return nil, err
@@ -340,21 +340,11 @@ func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) 
 		switch pj["type"] {
 		case "text":
 			if txt, _ := pj["text"].(string); txt != "" {
-				t, cut := provider.Clip(txt)
-				parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+				parts = append(parts, provider.TextPart(txt))
 			}
 		case "tool":
 			st := sub(pj, "state")
-			inS, cutI := provider.Clip(st["input"])
-			outS, cutO := provider.Clip(st["output"])
-			var status any
-			if v, ok := st["status"]; ok {
-				status = v
-			}
-			parts = append(parts, provider.TriggerPartTool{
-				Kind: "tool", Tool: pj["tool"], Status: status,
-				Input: inS, CutI: cutI, Output: outS, CutO: cutO,
-			})
+			parts = append(parts, provider.ToolPart(pj["tool"], st["status"], st["input"], st["output"]))
 		}
 	}
 	if parts == nil {

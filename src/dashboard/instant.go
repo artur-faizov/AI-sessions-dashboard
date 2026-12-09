@@ -59,10 +59,7 @@ func (s *server) mergedTreeInstant(nowMS, beatsFrom int64) ([]*provider.SessionN
 // snapBuildFrom widens the build window to the default 24h so one snapshot
 // covers every beat window the UI asks for.
 func snapBuildFrom(nowMS, beatsFrom int64) int64 {
-	if def := provider.DefaultBeatsFrom(nowMS); def < beatsFrom {
-		return def
-	}
-	return beatsFrom
+	return min(provider.DefaultBeatsFrom(nowMS), beatsFrom)
 }
 
 // refreshTree rebuilds the snapshot in the background (one at a time). On

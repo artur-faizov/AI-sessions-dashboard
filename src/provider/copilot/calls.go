@@ -47,24 +47,8 @@ func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 		}
 	}
 	calls := []provider.CallRec{}
-	if _, ok := s.otelNodeTokens(agentID, td.otel); ok {
-		// Root calls take their matched span; subagent spans are per run, so
-		// subagent calls (and unmatched root calls) keep output only.
-		for _, m := range msgs {
-			rec := provider.CallRec{
-				Mid: m.it.mid, Time: m.it.timeMS, Out: m.it.outTokens,
-				Hu: st.humanBefore(m.index), Ask: st.asksAfter(m.index),
-			}
-			if agentID == "" {
-				if o, ok := s.otelFor(agentID, m.index, m.it, td.otel); ok {
-					rec.In, rec.Cr, rec.Cw, rec.Out, rec.Reason, rec.Ctx = o.fresh(), o.cr, o.cw, o.out, o.reason, o.input
-				}
-			}
-			calls = append(calls, rec)
-		}
-		return calls
-	}
-	if rows := td.usage[usageKey{session: s.id, agent: agentID}]; len(rows) > 0 {
+	_, otelOK := s.otelNodeTokens(agentID, td.otel)
+	if rows := td.usage[usageKey{session: s.id, agent: agentID}]; !otelOK && len(rows) > 0 {
 		// Rows carry no message id: pair them with assistant messages by order.
 		for k, r := range rows {
 			rec := provider.CallRec{
@@ -85,10 +69,18 @@ func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 		return calls
 	}
 	for _, m := range msgs {
-		calls = append(calls, provider.CallRec{
+		rec := provider.CallRec{
 			Mid: m.it.mid, Time: m.it.timeMS, Out: m.it.outTokens,
 			Hu: st.humanBefore(m.index), Ask: st.asksAfter(m.index),
-		})
+		}
+		// Root calls take their matched span; subagent spans are per run, so
+		// subagent calls (and unmatched root calls) keep output only.
+		if otelOK && agentID == "" {
+			if o, ok := s.otelFor(agentID, m.index, m.it, td.otel); ok {
+				rec.In, rec.Cr, rec.Cw, rec.Out, rec.Reason, rec.Ctx = o.fresh(), o.cr, o.cw, o.out, o.reason, o.input
+			}
+		}
+		calls = append(calls, rec)
 	}
 	return calls
 }
@@ -120,17 +112,11 @@ func (s *session) prompt(agentID string) []string {
 func (st *stream) reply(i int) []any {
 	var parts []any
 	if txt := st.items[i].text; strings.TrimSpace(txt) != "" {
-		t, cut := provider.Clip(txt)
-		parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+		parts = append(parts, provider.TextPart(txt))
 	}
 	for j := i + 1; j < len(st.items) && st.items[j].kind == kindTool; j++ {
 		if t := st.items[j]; provider.IsAskTool(t.toolName) {
-			in, cutI := provider.Clip(t.toolIn)
-			out, cutO := provider.Clip(t.toolOut)
-			parts = append(parts, provider.TriggerPartTool{
-				Kind: "tool", Tool: t.toolName, Status: t.status,
-				Input: in, CutI: cutI, Output: out, CutO: cutO,
-			})
+			parts = append(parts, provider.ToolPart(t.toolName, t.status, t.toolIn, t.toolOut))
 		}
 	}
 	return parts
@@ -154,32 +140,26 @@ func (s *session) trigger(mid string) (*provider.TriggerResp, bool) {
 
 func (s *session) triggerOf(st *stream, index int) (*provider.TriggerResp, bool) {
 	j := index - 1
-	var tools []*item
-	for ; j >= 0 && st.items[j].kind == kindTool; j-- {
-		tools = append([]*item{st.items[j]}, tools...)
+	for j >= 0 && st.items[j].kind == kindTool {
+		j--
 	}
-	switch {
-	case len(tools) > 0:
+	if tools := st.items[j+1 : index]; len(tools) > 0 {
 		parts := []any{}
 		for _, t := range tools {
-			in, cutI := provider.Clip(t.toolIn)
-			out, cutO := provider.Clip(t.toolOut)
 			var name any = "tool"
 			if t.toolName != "" {
 				name = t.toolName
 			}
-			parts = append(parts, provider.TriggerPartTool{
-				Kind: "tool", Tool: name, Status: t.status,
-				Input: in, CutI: cutI, Output: out, CutO: cutO,
-			})
+			parts = append(parts, provider.ToolPart(name, t.status, t.toolIn, t.toolOut))
 		}
 		return &provider.TriggerResp{Case: "assistant", Time: tools[len(tools)-1].timeMS, Parts: parts}, true
+	}
+	switch {
 	case j >= 0 && st.items[j].kind == kindUser:
 		u := st.items[j]
 		parts := []any{}
 		if u.text != "" {
-			t, cut := provider.Clip(u.text)
-			parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+			parts = append(parts, provider.TextPart(u.text))
 		}
 		return &provider.TriggerResp{Case: "user", Time: u.timeMS, Parts: parts}, true
 	case j >= 0:

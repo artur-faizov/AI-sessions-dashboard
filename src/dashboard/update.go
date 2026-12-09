@@ -149,13 +149,6 @@ func installKind(exe, goos string, dev bool) string {
 	return kindBinary
 }
 
-func archDeb() string {
-	if runtime.GOARCH == "arm64" {
-		return "arm64"
-	}
-	return "amd64"
-}
-
 // assetFor picks the release file for this install kind and platform.
 func assetFor(r *ghRelease, kind, goos, goarch string) *ghAsset {
 	match := func(f func(string) bool) *ghAsset {
@@ -300,47 +293,40 @@ func restartEnv() []string {
 
 // installUpdate puts the new version in place and returns how to restart.
 func installUpdate(kind, exe, url string) (func(), error) {
+	name := map[string]string{
+		kindMacApp: "app.zip",
+		kindBinary: filepath.Base(exe),
+		kindDeb:    "ai-sessions-dashboard.deb",
+		kindWinApp: "ai-sessions-dashboard-setup.exe",
+	}[kind]
+	if name == "" {
+		return nil, errors.New("this install can't update itself")
+	}
 	tmp, err := os.MkdirTemp("", "ai-sessions-update-")
+	if err != nil {
+		return nil, err
+	}
+	p, err := download(url, tmp, name)
 	if err != nil {
 		return nil, err
 	}
 	switch kind {
 	case kindMacApp:
-		zipPath, err := download(url, tmp, "app.zip")
-		if err != nil {
-			return nil, err
-		}
 		app := strings.TrimSuffix(exe, "/Contents/Resources/dashboard")
-		if err := replaceMacApp(zipPath, app, tmp); err != nil {
+		if err := replaceMacApp(p, app, tmp); err != nil {
 			return nil, err
 		}
-		return execRestart(exe), nil
 	case kindBinary:
-		name := filepath.Base(exe)
-		p, err := download(url, tmp, name)
-		if err != nil {
-			return nil, err
-		}
 		if err := replaceBinary(p, exe); err != nil {
 			return nil, err
 		}
-		return execRestart(exe), nil
 	case kindDeb:
-		p, err := download(url, tmp, "ai-sessions-dashboard.deb")
-		if err != nil {
-			return nil, err
-		}
 		// pkexec shows the system password dialog
 		out, err := exec.Command("pkexec", "apt-get", "install", "-y", "--allow-downgrades", p).CombinedOutput()
 		if err != nil {
 			return nil, fmt.Errorf("apt-get install: %v: %s", err, lastLine(string(out)))
 		}
-		return execRestart(exe), nil
 	case kindWinApp:
-		p, err := download(url, tmp, "ai-sessions-dashboard-setup.exe")
-		if err != nil {
-			return nil, err
-		}
 		// the installer stops this process; run it once we are gone, then start the new exe
 		return func() {
 			cmd := exec.Command("cmd", "/c", "start", "", "/b", "cmd", "/c",
@@ -350,7 +336,7 @@ func installUpdate(kind, exe, url string) (func(), error) {
 			os.Exit(0)
 		}, nil
 	}
-	return nil, errors.New("this install can't update itself")
+	return execRestart(exe), nil
 }
 
 // pendingRestart returns the restart an installed update left for Run.

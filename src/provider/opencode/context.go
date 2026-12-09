@@ -24,10 +24,11 @@ func firstCallContext(pool *sql.DB, mid string) (*provider.ContextResp, error) {
 	if err != nil || !ok {
 		return nil, err
 	}
-	calls, err := storeCalls(st, m.sid)
+	f, err := sessionFacts(st, m.sid)
 	if err != nil {
 		return nil, err
 	}
+	calls := f.calls
 	if len(calls) == 0 || calls[0].Mid != mid {
 		return nil, nil
 	}

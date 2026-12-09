@@ -79,10 +79,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	// that does not ask for HTML (curl, fetch tools), browsers get the page
 	if path == "/api/help" || path == "/api" || path == "/api/" || path == "/llms.txt" ||
 		(path == "/" && !strings.Contains(r.Header.Get("Accept"), "text/html")) {
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(loadHelp(s.dev)))
+		writeBody(w, "text/markdown; charset=utf-8", "no-store", []byte(loadHelp(s.dev)))
 		return
 	}
 	if strings.HasPrefix(path, "/api/session/") {
@@ -133,10 +130,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case path == "/i18n.js":
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(loadI18n(s.dev)))
+		writeBody(w, "application/javascript; charset=utf-8", "no-store", []byte(loadI18n(s.dev)))
 	case strings.HasPrefix(path, "/sounds/") && !strings.Contains(path[len("/sounds/"):], "/"):
 		b, ok := webui.Sound(path[len("/sounds/"):])
 		if !ok {
@@ -153,19 +147,21 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "404 Not Found", http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Header().Set("Cache-Control", "max-age=86400")
-		w.WriteHeader(http.StatusOK)
-		w.Write(b)
+		writeBody(w, "image/svg+xml", "max-age=86400", b)
 	case path == "/":
 		w.Header().Set("Link", `</api/help>; rel="help"; type="text/markdown"`)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(loadPage(s.dev)))
+		writeBody(w, "text/html; charset=utf-8", "no-store", []byte(loadPage(s.dev)))
 	default:
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 	}
+}
+
+// writeBody sends b as a 200 response with the given content type and caching.
+func writeBody(w http.ResponseWriter, contentType, cacheControl string, b []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", cacheControl)
+	w.WriteHeader(http.StatusOK)
+	w.Write(b)
 }
 
 // getByID serves the per-session and per-call endpoints. Their id is
@@ -192,55 +188,56 @@ func (s *server) getByID(w http.ResponseWriter, path string) {
 		return
 	}
 	name := p.Name()
+	var out any
+	var err error
+	miss := ""
 	switch kind {
 	case "prompt":
-		texts, err := p.SessionPrompt(raw)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+		var texts []string
+		if texts, err = p.SessionPrompt(raw); err == nil {
+			out = map[string]any{"texts": texts}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"texts": texts})
 	case "calls":
-		calls, err := p.SessionCalls(raw)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		resp := map[string]any{"calls": qualifiedCalls(name, calls)}
-		if sp, ok := p.(provider.SegmentProvider); ok {
-			if segs, err := sp.SessionSegments(raw); err == nil && segs != nil {
-				resp["segs"] = qualifiedSegs(name, segs)
+		var calls []provider.CallRec
+		if calls, err = p.SessionCalls(raw); err == nil {
+			resp := map[string]any{"calls": qualifiedCalls(name, calls)}
+			if sp, ok := p.(provider.SegmentProvider); ok {
+				if segs, serr := sp.SessionSegments(raw); serr == nil && segs != nil {
+					resp["segs"] = qualifiedSegs(name, segs)
+				}
 			}
+			out = resp
 		}
-		writeJSON(w, http.StatusOK, resp)
 	case "trigger":
-		res, err := p.CallTrigger(raw)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+		var res *provider.TriggerResp
+		if res, err = p.CallTrigger(raw); err == nil && res == nil {
+			miss = "message not found"
+		} else if err == nil {
+			out = res
 		}
-		if res == nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "message not found"})
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
 	case "context":
 		cp, ok := p.(provider.ContextProvider)
 		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_supported"})
-			return
+			miss = "not_supported"
+			break
 		}
-		res, err := cp.CallContext(raw)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+		var res *provider.ContextResp
+		if res, err = cp.CallContext(raw); err == nil {
+			if res == nil {
+				miss = "not_available"
+				break
+			}
+			o := *res
+			o.Mid = qualify(name, res.Mid)
+			out = o
 		}
-		if res == nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_available"})
-			return
-		}
-		out := *res
-		out.Mid = qualify(name, res.Mid)
+	}
+	switch {
+	case miss != "":
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": miss})
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	default:
 		writeJSON(w, http.StatusOK, out)
 	}
 }
@@ -304,11 +301,4 @@ func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 	}
-}
-
-func statusOf(ok bool) int {
-	if ok {
-		return http.StatusOK
-	}
-	return http.StatusBadRequest
 }
