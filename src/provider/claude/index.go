@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -397,6 +398,7 @@ type claudeSession struct {
 }
 
 type claudeIndex struct {
+	toLoad   []pendingLoad // filled by the scan, emptied by loadAll
 	sessions map[string]*claudeSession
 	agents   map[string]*claudeSession
 	merged   map[string]string // continued session id -> the id it is shown under
@@ -452,13 +454,13 @@ func (c *Provider) scanIndex() *claudeIndex {
 				continue
 			}
 			sid := strings.TrimSuffix(e.Name(), ".jsonl")
-			idx.sessions[sid] = &claudeSession{
-				id:      sid,
-				file:    c.loadFile(filepath.Join(slugPath, e.Name())),
-				dirHint: slug.Name(),
-			}
+			s := &claudeSession{id: sid, dirHint: slug.Name()}
+			idx.sessions[sid] = s
+			idx.toLoad = append(idx.toLoad, pendingLoad{s, filepath.Join(slugPath, e.Name())})
 		}
 	}
+	c.loadAll(idx.toLoad)
+	idx.toLoad = nil
 	idx.mergeContinued()
 	idx.dropForkCopies()
 	for _, a := range idx.agents {
@@ -593,14 +595,15 @@ func (c *Provider) scanAgentDir(idx *claudeIndex, sub, slug, parentSID string) {
 		if data, err := os.ReadFile(metaPath); err == nil {
 			_ = json.Unmarshal(data, &meta)
 		}
-		idx.agents[stem] = &claudeSession{
+		s := &claudeSession{
 			id:       stem,
-			file:     c.loadFile(filepath.Join(sub, e.Name())),
 			dirHint:  slug,
 			isAgent:  true,
 			meta:     meta,
 			fsParent: parentSID,
 		}
+		idx.agents[stem] = s
+		idx.toLoad = append(idx.toLoad, pendingLoad{s, filepath.Join(sub, e.Name())})
 	}
 }
 
@@ -654,19 +657,54 @@ func claudeLauncher(ss map[string]*claudeSession, id string, ok func(*claudeSess
 	return best
 }
 
+// pendingLoad is a transcript found by a scan, parsed once the scan is done.
+type pendingLoad struct {
+	s    *claudeSession
+	path string
+}
+
+// loadAll parses the scanned transcripts on one worker per CPU. Each path
+// is loaded by exactly one worker, so the per-file parser state is never
+// shared; only the cache map is, under cacheMu. Called with c.mu held.
+func (c *Provider) loadAll(jobs []pendingLoad) {
+	workers := min(runtime.NumCPU(), len(jobs))
+	if workers <= 1 {
+		for _, j := range jobs {
+			j.s.file = c.loadFile(j.path)
+		}
+		return
+	}
+	next := make(chan pendingLoad)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for j := range next {
+				j.s.file = c.loadFile(j.path)
+			}
+		})
+	}
+	for _, j := range jobs {
+		next <- j
+	}
+	close(next)
+	wg.Wait()
+}
+
 // loadFile parses a transcript, caching by file identity and parsing only the
 // newly appended tail; a truncated or rewritten file is re-parsed from the
 // start. An unterminated trailing line stays at offset until its newline
-// arrives. Called with c.mu held.
+// arrives. Called with c.mu held; safe to run for different paths at once.
 func (c *Provider) loadFile(path string) *claudeFile {
 	info, err := os.Stat(path)
 	if err != nil {
 		return &claudeFile{path: path, toolNames: map[string]string{}}
 	}
+	c.cacheMu.Lock()
 	if c.cache == nil {
 		c.cache = map[string]cachedFile{}
 	}
 	cf := c.cache[path]
+	c.cacheMu.Unlock()
 	switch {
 	case provider.FileReplaced(path, cf.info, info, cf.offset, cf.mark):
 		cf = cachedFile{p: newClaudeParser(path)}
@@ -680,7 +718,9 @@ func (c *Provider) loadFile(path string) *claudeFile {
 	}
 	cf.mark = provider.ReadMark(path, cf.offset)
 	cf.info = info
+	c.cacheMu.Lock()
 	c.cache[path] = cf
+	c.cacheMu.Unlock()
 	return cf.p.f
 }
 
