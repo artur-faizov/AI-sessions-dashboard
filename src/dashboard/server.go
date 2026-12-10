@@ -26,7 +26,8 @@ type server struct {
 	snapSeq  uint64        // number of the latest build started
 	cfgGen   uint64        // bumped on provider settings changes
 
-	prices priceStore // token prices shared by the page and API clients
+	prices   priceStore    // token prices shared by the page and API clients
+	settings settingsStore // the page's settings, the same on every port
 }
 
 func newServer(dev bool, providers []provider.Provider) *server {
@@ -91,6 +92,10 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		s.getPrices(w)
 		return
 	}
+	if path == "/api/settings" {
+		s.getSettings(w)
+		return
+	}
 	if path == "/api/browse" {
 		s.getBrowse(w, r)
 		return
@@ -151,7 +156,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeBody(w, "image/svg+xml", "max-age=86400", b)
 	case path == "/":
 		w.Header().Set("Link", `</api/help>; rel="help"; type="text/markdown"`)
-		writeBody(w, "text/html; charset=utf-8", "no-store", []byte(loadPage(s.dev)))
+		writeBody(w, "text/html; charset=utf-8", "no-store", []byte(strings.Replace(loadPage(s.dev), "{{SETTINGS}}", s.settings.pageJSON(), 1)))
 	default:
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 	}
@@ -299,6 +304,13 @@ func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.postPrices(w, r)
+	case "/api/settings":
+		// JSON only, as /api/prices
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "content type must be application/json"})
+			return
+		}
+		s.postSettings(w, r)
 	case "/api/update/install":
 		// a custom header needs a CORS preflight, which this server never grants,
 		// so other web pages can't trigger an install

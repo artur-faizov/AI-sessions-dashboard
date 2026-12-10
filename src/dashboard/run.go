@@ -104,6 +104,7 @@ func Run(providers []provider.Provider, args []string) int {
 
 	handler := newServer(dev, providers)
 	handler.prices.path = defaultPricesPath()
+	handler.settings.path = defaultSettingsPath()
 	go handler.warmTree()
 	srv := &http.Server{Handler: handler}
 	mainMu.Lock()
