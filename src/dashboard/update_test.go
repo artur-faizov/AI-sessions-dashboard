@@ -82,3 +82,15 @@ func TestUpdateEndpoint(t *testing.T) {
 		t.Fatalf("install without header: %d", rec.Code)
 	}
 }
+
+// The Windows update script must reach cmd.exe with plain quotes: Go's \"
+// escaping made cmd.exe fail to find the installer (update to 3.4.0 failed).
+func TestWinInstallScript(t *testing.T) {
+	got := winInstallScript(`C:\Users\u\AppData\Local\Temp\ai-sessions-update-1\ai-sessions-dashboard-setup.exe`,
+		`C:\Users\u\AppData\Local\Programs\AI Sessions Dashboard\dashboard.exe`)
+	want := `ping -n 2 127.0.0.1 >nul & "C:\Users\u\AppData\Local\Temp\ai-sessions-update-1\ai-sessions-dashboard-setup.exe" /S & ` +
+		`start "" "C:\Users\u\AppData\Local\Programs\AI Sessions Dashboard\dashboard.exe"`
+	if got != want {
+		t.Errorf("winInstallScript =\n%s\nwant\n%s", got, want)
+	}
+}
