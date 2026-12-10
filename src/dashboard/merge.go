@@ -88,8 +88,10 @@ func (s *server) mergedTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, er
 			}
 		}
 		markIDs(seen, kept)
-		provider.ClipBeats(kept, beatsFrom)
-		out = append(out, qualifiedTree(p.Name(), kept)...)
+		// clip the qualified copies: a provider may hand out its cached nodes
+		q := qualifiedTree(p.Name(), kept)
+		provider.ClipBeats(q, beatsFrom)
+		out = append(out, q...)
 	}
 	if ok == 0 && len(errs) > 0 {
 		return nil, errors.Join(errs...)

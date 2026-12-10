@@ -120,7 +120,7 @@ test('roots of every provider share one tree, each with its provider icon', asyn
     await settle();
     const html = ctx.els.get('#tree').innerHTML;
     assert.ok(html.includes('data-id="claude:s1"') && html.includes('data-id="codex:s1"'), 'both roots listed');
-    assert.ok(html.includes('src="/icons/claude.svg"') && html.includes('src="/icons/codex.svg"'), 'roots carry their icon');
+    assert.ok(html.includes("url('/icons/claude.svg')") && html.includes("url('/icons/codex.svg')"), 'roots carry their icon');
     assert.equal(html.split('class="provic').length - 1, 3, 'one icon per root, none on subagents');
     assert.match(html, /provltr" title="gemini">g</, 'a provider without an icon gets a letter badge');
     assert.equal(html.split('class="project"').length - 1, 1, 'same directory groups across providers');

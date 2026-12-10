@@ -1,11 +1,28 @@
 package copilot
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/artur-faizov/token-monitor/src/provider"
 )
+
+// parseSession streams a session's events.jsonl into a session model, as
+// loadSession does on a cold cache.
+func parseSession(id, dir string) *session {
+	s := newSession(id, dir)
+	s.ws, _ = readWorkspace(filepath.Join(dir, "workspace.yaml"))
+	pending := map[string]*rawToolStart{}
+	provider.TailFile(filepath.Join(dir, "events.jsonl"), 0, func(b []byte) {
+		if len(bytes.TrimSpace(b)) > 0 {
+			s.apply(b, pending)
+		}
+	})
+	return s
+}
 
 func parseFixture(t *testing.T, sid string) *session {
 	t.Helper()
@@ -117,8 +134,8 @@ func TestLoadSessionCache(t *testing.T) {
 	later := time.Now().Add(time.Second)
 	os.Chtimes(path, later, later)
 	second := p.loadSession("plain-0001")
-	if second == first || second.streams[""].assistantCount != 5 {
-		t.Fatal("expected re-parse after file change")
+	if second.streams[""].assistantCount != 5 {
+		t.Fatal("expected incremental parse to pick up the appended line")
 	}
 }
 

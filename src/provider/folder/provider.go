@@ -60,24 +60,19 @@ func (*Provider) DefaultPath() string { return "" }
 // SetDataPath switches to the export folder path; an empty path stops reading one.
 func (p *Provider) SetDataPath(path string) error {
 	path = provider.ExpandUser(strings.TrimSpace(path))
-	if path == "" {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.path = ""
-		p.cache = map[string]cachedFile{}
-		p.byID, p.byMsg = nil, nil
-		return nil
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.IsDir() {
-		return fmt.Errorf("directory not found: %s", path)
+	if path != "" {
+		if err := provider.DirAt(path); err != nil {
+			return err
+		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.path = path
 	p.cache = map[string]cachedFile{}
 	p.byID, p.byMsg = nil, nil
-	p.remember(path)
+	if path != "" {
+		p.remember(path)
+	}
 	return nil
 }
 

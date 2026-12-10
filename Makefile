@@ -1,5 +1,6 @@
 GO ?= go
 DIST := dist
+NODE_IMAGE ?= node:22-alpine
 
 # name:os:arch triples for the cross-compile matrix
 TARGETS := lin-x64:linux:amd64 lin-arm64:linux:arm64 \
@@ -88,9 +89,11 @@ windows-installer:
 		-DOUTFILE=$(CURDIR)/$(DIST)/ai-sessions-dashboard-setup.exe scripts/windows-installer.nsi
 	@echo "Built $(DIST)/ai-sessions-dashboard-setup.exe ($(VERSION))"
 
+# JS tests run in a node docker image (no local node needed); override: make test NODE_IMAGE=node:24-alpine
 test:
 	$(GO) test ./...
-	node --test test/filter.test.mjs test/i18n.test.mjs test/refresh.test.mjs test/dbfield.test.mjs test/provider.test.mjs test/alerts.test.mjs test/cmd.test.mjs test/herdr-scan.test.mjs
+	docker run --rm -v $(CURDIR):/app -w /app $(NODE_IMAGE) \
+		node --test test/filter.test.mjs test/i18n.test.mjs test/refresh.test.mjs test/dbfield.test.mjs test/provider.test.mjs test/alerts.test.mjs test/cmd.test.mjs test/herdr-scan.test.mjs
 
 dev:
 	$(GO) run ./cmd/dashboard -dev

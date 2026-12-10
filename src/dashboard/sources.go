@@ -102,5 +102,6 @@ func (s *server) postDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out["path"] = p.DataPath()
+	s.bumpCfg()
 	writeJSON(w, http.StatusOK, out)
 }

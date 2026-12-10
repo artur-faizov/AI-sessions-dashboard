@@ -2,11 +2,22 @@ package codex
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
+
+func richCount(s *session) int {
+	n := 0
+	for _, c := range s.calls {
+		if !strings.Contains(c.Mid, ":legacy:") {
+			n++
+		}
+	}
+	return n
+}
 
 func mergeSessions(ss []*session) *session {
 	// Stable sorting keeps path order as the tie breaker.
@@ -14,18 +25,7 @@ func mergeSessions(ss []*session) *session {
 		if len(ss[i].calls) != len(ss[j].calls) {
 			return len(ss[i].calls) > len(ss[j].calls)
 		}
-		ri, rj := 0, 0
-		for _, c := range ss[i].calls {
-			if !strings.Contains(c.Mid, ":legacy:") {
-				ri++
-			}
-		}
-		for _, c := range ss[j].calls {
-			if !strings.Contains(c.Mid, ":legacy:") {
-				rj++
-			}
-		}
-		if ri != rj {
+		if ri, rj := richCount(ss[i]), richCount(ss[j]); ri != rj {
 			return ri > rj
 		}
 		return ss[i].last > ss[j].last
@@ -33,28 +33,18 @@ func mergeSessions(ss []*session) *session {
 	base := ss[0]
 	merged := *base
 	merged.calls = append([]provider.CallRec{}, base.calls...)
-	merged.triggers = map[string]*provider.TriggerResp{}
-	merged.tools = map[string]*tool{}
+	merged.triggers = maps.Clone(base.triggers)
+	merged.tools = maps.Clone(base.tools)
 	merged.toolOrder = append([]string{}, base.toolOrder...)
-	for mid, t := range base.triggers {
-		merged.triggers[mid] = t
-	}
-	for id, t := range base.tools {
-		merged.tools[id] = t
-	}
 	mids := map[string]int{}
-	snapshots := map[usage]int{}
+	snapshots := maps.Clone(base.snapshots)
 	for i, c := range merged.calls {
 		mids[c.Mid] = i
-	}
-	for u, i := range base.snapshots {
-		snapshots[u] = i
 	}
 	for _, other := range ss[1:] {
 		if other.last > merged.last {
 			merged.last = other.last
 			merged.busy = other.busy
-			merged.started = other.started
 		}
 		if merged.first == 0 || other.first > 0 && other.first < merged.first {
 			merged.first = other.first
@@ -213,38 +203,21 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 			roots = append(roots, n)
 		}
 	}
-	var fill func(*provider.SessionNode, string) provider.SubtreeSums
-	fill = func(n *provider.SessionNode, dir string) provider.SubtreeSums {
+	var propagateDir func(n *provider.SessionNode, dir string)
+	propagateDir = func(n *provider.SessionNode, dir string) {
 		if dir != "" {
 			n.Dir = dir
 		}
-		total := provider.SubtreeSums{In: n.In, Out: n.Out, Cr: n.Cr, Cw: n.Cw, Reason: n.Reason}
-		for _, child := range n.Children {
-			sub := fill(child, n.Dir)
-			provider.ByModelMerge(n.ByModel, child.ByModel)
-			total.In += sub.In
-			total.Out += sub.Out
-			total.Cr += sub.Cr
-			total.Cw += sub.Cw
-			total.Reason += sub.Reason
+		for _, c := range n.Children {
+			propagateDir(c, n.Dir)
 		}
-		sortNodes(n.Children)
-		n.Subtree = &total
-		return total
 	}
 	for _, n := range roots {
-		fill(n, "")
+		propagateDir(n, "")
+		provider.FillSubtree(n, provider.SortNodes)
 	}
-	sortNodes(roots)
+	provider.SortNodes(roots)
 	return roots, nil
-}
-func sortNodes(nodes []*provider.SessionNode) {
-	sort.Slice(nodes, func(i, j int) bool {
-		if nodes[i].Created != nodes[j].Created {
-			return nodes[i].Created > nodes[j].Created
-		}
-		return nodes[i].ID < nodes[j].ID
-	})
 }
 
 func (p *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
@@ -261,10 +234,7 @@ func (p *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 		if t.start == 0 {
 			continue
 		}
-		end := t.end
-		if end < t.start {
-			end = t.start
-		}
+		end := max(t.end, t.start)
 		kind := provider.SegTool
 		if askTool(t.name) {
 			kind = provider.SegHuman

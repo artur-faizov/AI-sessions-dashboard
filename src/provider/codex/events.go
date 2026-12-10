@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
@@ -39,7 +38,7 @@ type rawRecord struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 type tool struct {
-	id, name      string
+	name          string
 	input, output any
 	start, end    int64
 	mid           string
@@ -47,7 +46,7 @@ type tool struct {
 }
 type session struct {
 	id, parent, dir, model, agent string
-	first, last, started          int64
+	first, last                   int64
 	busy                          bool
 	calls                         []provider.CallRec
 	prompts                       []string
@@ -77,9 +76,7 @@ func newSession() *session {
 func timestamp(v json.RawMessage) int64 {
 	var s string
 	if json.Unmarshal(v, &s) == nil {
-		if t, e := time.Parse(time.RFC3339Nano, s); e == nil {
-			return t.UnixMilli()
-		}
+		return provider.ParseMS(s)
 	}
 	var n int64
 	_ = json.Unmarshal(v, &n)
@@ -131,12 +128,7 @@ func (s *session) parse(line []byte, offset int64) {
 		return
 	}
 	t := timestamp(r.Timestamp)
-	if t > 0 {
-		if s.first == 0 || t < s.first {
-			s.first = t
-		}
-		s.last = max(s.last, t)
-	}
+	provider.TouchMS(t, &s.first, &s.last)
 	switch r.Type {
 	case "session_meta":
 		if p.ID != "" {
@@ -220,7 +212,7 @@ func (s *session) parse(line []byte, offset int64) {
 				in = p.Input
 			}
 			if p.CallID != "" && s.tools[p.CallID] == nil {
-				s.tools[p.CallID] = &tool{id: p.CallID, name: name, input: decodeValue(in), start: t}
+				s.tools[p.CallID] = &tool{name: name, input: decodeValue(in), start: t}
 				s.toolOrder = append(s.toolOrder, p.CallID)
 				s.responseTools = append(s.responseTools, p.CallID)
 			}
@@ -239,10 +231,6 @@ func (s *session) parse(line []byte, offset int64) {
 			s.message("assistant", p.Message, false, "event", t)
 		case "task_started":
 			s.busy = true
-			s.started = t
-			if p.Started > 0 {
-				s.started = p.Started
-			}
 		case "task_complete", "turn_aborted":
 			s.busy = false
 			if p.Completed > 0 {
@@ -306,25 +294,20 @@ func realPrompt(text string) bool {
 	}
 	return true
 }
-func textPart(text string) provider.TriggerPartText {
-	t, cut := provider.Clip(text)
-	return provider.TriggerPartText{Kind: "text", Text: t, Cut: cut}
-}
 func (s *session) message(role, text string, image bool, source string, t int64) {
 	if role != "user" && role != "assistant" {
 		return
 	}
 	mark := s.lastMessage[role]
-	signature := text
-	if mark.text == signature && mark.source != source {
+	if mark.text == text && mark.source != source {
 		delete(s.lastMessage, role)
 		if role == "user" && image && s.pending != nil && s.pending.Case == "user" {
 			s.hu = provider.TrigImage
-			s.pending.Parts = append(s.pending.Parts, textPart("[Image attached]"))
+			s.pending.Parts = append(s.pending.Parts, provider.TextPart("[Image attached]"))
 		}
 		return
 	}
-	s.lastMessage[role] = messageMark{signature, source}
+	s.lastMessage[role] = messageMark{text, source}
 	if role == "assistant" {
 		if strings.TrimSpace(text) != "" {
 			s.beginResponse()
@@ -341,16 +324,17 @@ func (s *session) message(role, text string, image bool, source string, t int64)
 		}
 		return
 	}
-	if !realPrompt(text) && !image {
+	real := realPrompt(text)
+	if !real && !image {
 		return
 	}
 	parts := []any{}
-	if realPrompt(text) {
-		parts = append(parts, textPart(text))
+	if real {
+		parts = append(parts, provider.TextPart(text))
 		s.prompts = append(s.prompts, text)
 	}
 	if image {
-		parts = append(parts, textPart("[Image attached]"))
+		parts = append(parts, provider.TextPart("[Image attached]"))
 	}
 	s.pending = &provider.TriggerResp{Case: "user", Time: t, Parts: parts}
 	s.hu = provider.TrigText
@@ -375,13 +359,11 @@ func askTool(name string) bool {
 	return provider.IsAskTool(name) || name == "request_user_input" || name == "request_user_input_async"
 }
 func toolPart(t *tool) provider.TriggerPartTool {
-	i, ci := provider.Clip(t.input)
-	o, co := provider.Clip(t.output)
 	status := "running"
 	if t.complete {
 		status = "completed"
 	}
-	return provider.TriggerPartTool{Kind: "tool", Tool: t.name, Status: status, Input: i, CutI: ci, Output: o, CutO: co}
+	return provider.ToolPart(t.name, status, t.input, t.output)
 }
 func (s *session) toolOutput(id string, output any, t int64) {
 	tool := s.tools[id]
@@ -476,9 +458,7 @@ func (s *session) legacy(total usage, last *usage, t, offset int64) {
 	s.snapshots[total] = i
 }
 func (s *session) emit(mid string, u usage, t int64) int {
-	if !s.response {
-		s.beginResponse()
-	}
+	s.beginResponse()
 	c := u.normalized()
 	c.Mid = mid
 	c.Time = t
@@ -491,7 +471,7 @@ func (s *session) emit(mid string, u usage, t int64) int {
 		tr = cloneTrigger(tr)
 	}
 	for _, text := range s.texts {
-		tr.Reply = append(tr.Reply, textPart(text))
+		tr.Reply = append(tr.Reply, provider.TextPart(text))
 	}
 	for _, id := range s.responseTools {
 		tool := s.tools[id]

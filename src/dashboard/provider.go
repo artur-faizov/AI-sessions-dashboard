@@ -70,18 +70,5 @@ func selectProviders(ps []provider.Provider, args []string) (sel []provider.Prov
 
 // parseProviderFlag extracts the --provider NAME / --provider=NAME CLI override.
 func parseProviderFlag(argv []string) (string, bool) {
-	for i, a := range argv {
-		if a == "--provider" || a == "-provider" {
-			if i+1 < len(argv) {
-				return argv[i+1], true
-			}
-		}
-		if strings.HasPrefix(a, "--provider=") {
-			return strings.TrimPrefix(a, "--provider="), true
-		}
-		if strings.HasPrefix(a, "-provider=") {
-			return strings.TrimPrefix(a, "-provider="), true
-		}
-	}
-	return "", false
+	return provider.FlagValue(argv, "--provider")
 }

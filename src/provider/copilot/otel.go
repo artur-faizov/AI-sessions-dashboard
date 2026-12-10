@@ -1,16 +1,16 @@
 package copilot
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
 // otelTokens are the usage attributes of one exported model-call span.
@@ -175,27 +175,12 @@ func (r *otelReader) refresh(path string) bool {
 	if info.Size() == f.offset {
 		return changed
 	}
-	fh, err := os.Open(path)
-	if err != nil {
-		return changed
-	}
-	defer fh.Close()
-	if _, err := fh.Seek(f.offset, io.SeekStart); err != nil {
-		return changed
-	}
-	br := bufio.NewReaderSize(fh, 256*1024)
-	for {
-		line, err := br.ReadBytes('\n')
-		if err != nil {
-			// A line without its newline is still being written: leave it for the next pass.
-			break
-		}
-		f.offset += int64(len(line))
+	f.offset = provider.TailFile(path, f.offset, func(line []byte) {
 		if sp, ok := parseOTelLine(line); ok {
 			f.spans = append(f.spans, sp)
 			changed = true
 		}
-	}
+	})
 	return changed
 }
 

@@ -16,9 +16,5 @@ func openBrowser(url string) {
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}
-	if err := cmd.Start(); err != nil {
-		if runtime.GOOS != "windows" {
-			// best-effort: try rundll32 on windows-like environments is skipped here
-		}
-	}
+	_ = cmd.Start()
 }

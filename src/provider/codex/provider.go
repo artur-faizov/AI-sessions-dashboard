@@ -2,9 +2,7 @@
 package codex
 
 import (
-	"bufio"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +21,7 @@ type Provider struct {
 type cachedFile struct {
 	info   os.FileInfo
 	offset int64
+	mark   []byte // provider.ReadMark at offset
 	s      *session
 }
 
@@ -116,31 +115,19 @@ func (p *Provider) refresh(path string) {
 		return
 	}
 	f := p.files[path]
-	if f == nil || f.info == nil || !os.SameFile(f.info, info) || info.Size() < f.info.Size() || (info.Size() == f.info.Size() && !info.ModTime().Equal(f.info.ModTime())) {
+	if f == nil || provider.FileReplaced(path, f.info, info, f.offset, f.mark) {
 		f = &cachedFile{s: newSession()}
 		p.files[path] = f
 	}
-	if f.info != nil && info.Size() == f.info.Size() && info.ModTime().Equal(f.info.ModTime()) {
+	if provider.FileUnchanged(f.info, info) {
 		return
 	}
-	fh, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer fh.Close()
-	if _, err = fh.Seek(f.offset, io.SeekStart); err != nil {
-		return
-	}
-	r := bufio.NewReaderSize(fh, 256*1024)
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			break
-		}
-		offset := f.offset
-		f.offset += int64(len(line))
-		f.s.parse(line, offset)
-	}
+	off := f.offset
+	f.offset = provider.TailFile(path, off, func(b []byte) {
+		f.s.parse(b, off)
+		off += int64(len(b))
+	})
+	f.mark = provider.ReadMark(path, f.offset)
 	f.info = info
 }
 

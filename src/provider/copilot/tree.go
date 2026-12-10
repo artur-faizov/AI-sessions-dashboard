@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,8 @@ import (
 const activeWindowMS = 10 * 60 * 1000
 
 func (p *Provider) buildTree(nowMS, beatsFrom int64) []*provider.SessionNode {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	td := p.loadTokens()
 	roots := []*provider.SessionNode{}
 	for _, s := range p.scan() {
@@ -41,13 +44,6 @@ func nodeID(sid, agentID string) string {
 		return sid
 	}
 	return sid + "/" + agentID
-}
-
-func optString(v string) any {
-	if v == "" {
-		return nil
-	}
-	return v
 }
 
 // beats spans each assistant reply from the event before it (the user message
@@ -106,86 +102,46 @@ func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNo
 		}
 	}
 
-	fillSubtree(root)
-	if rootTokens.source == srcShutdown && len(root.Children) > 0 {
+	provider.FillSubtree(root, sortChildren)
+	if rootTokens.shutdown && len(root.Children) > 0 {
 		// Shutdown totals already include subagent spend: keep the root's own
 		// share so that the subtree sum equals the shutdown totals.
 		d := *root.Subtree
-		root.In = clampSub(rootTokens.in, d.In-rootTokens.in)
-		root.Out = clampSub(rootTokens.out, d.Out-rootTokens.out)
-		root.Cr = clampSub(rootTokens.cr, d.Cr-rootTokens.cr)
-		root.Cw = clampSub(rootTokens.cw, d.Cw-rootTokens.cw)
-		root.Reason = clampSub(rootTokens.reason, d.Reason-rootTokens.reason)
-		fillSubtree(root)
+		root.In = max(rootTokens.in-(d.In-rootTokens.in), 0)
+		root.Out = max(rootTokens.out-(d.Out-rootTokens.out), 0)
+		root.Cr = max(rootTokens.cr-(d.Cr-rootTokens.cr), 0)
+		root.Cw = max(rootTokens.cw-(d.Cw-rootTokens.cw), 0)
+		root.Reason = max(rootTokens.reason-(d.Reason-rootTokens.reason), 0)
+		provider.FillSubtree(root, sortChildren)
 	}
 	return root
 }
 
-func clampSub(a, b int64) int64 {
-	if a-b < 0 {
-		return 0
-	}
-	return a - b
-}
-
-func fillSubtree(n *provider.SessionNode) provider.SubtreeSums {
-	t := provider.SubtreeSums{In: n.In, Out: n.Out, Reason: n.Reason, Cr: n.Cr, Cw: n.Cw}
-	for _, ch := range n.Children {
-		st := fillSubtree(ch)
-		t.In += st.In
-		t.Out += st.Out
-		t.Reason += st.Reason
-		t.Cr += st.Cr
-		t.Cw += st.Cw
-	}
-	n.Subtree = &t
-	sort.SliceStable(n.Children, func(i, j int) bool {
-		return n.Children[i].Created > n.Children[j].Created
-	})
-	return t
+func sortChildren(ns []*provider.SessionNode) {
+	sort.SliceStable(ns, func(i, j int) bool { return ns[i].Created > ns[j].Created })
 }
 
 func (s *session) rootNode(nowMS int64, locked bool) *provider.SessionNode {
 	st := s.streams[""]
-	model := st.lastModel
-	if model == "" {
-		model = s.startModel
-	}
-	dir := s.ws.cwd
-	if dir == "" {
-		dir = s.startCwd
-	}
-	if dir == "" {
-		dir = filepath.Base(s.dir)
-	}
-	created := s.ws.createdMS
-	if created == 0 {
-		created = s.startMS
-	}
-	if created == 0 {
-		created = s.firstMS
-	}
+	model := cmp.Or(st.lastModel, s.startModel)
+	dir := cmp.Or(s.ws.cwd, s.startCwd, filepath.Base(s.dir))
+	created := cmp.Or(s.ws.createdMS, s.startMS, s.firstMS)
 	// workspace.yaml updated_at lags behind the event log, so take the later one.
 	updated := max(s.ws.updatedMS, s.lastMS)
-	title := s.ws.name
-	if title == "" {
-		title = "(untitled)"
-	}
 	n := &provider.SessionNode{
 		ID:       s.id,
-		Parent:   nil,
-		Title:    title,
-		Agent:    nil,
-		Model:    optString(model),
+		Title:    cmp.Or(s.ws.name, "(untitled)"),
+		Model:    provider.OptString(model),
 		Dir:      dir,
 		Created:  created,
 		Updated:  updated,
 		Active:   locked && s.lastMS > 0 && nowMS-s.lastMS < activeWindowMS,
+		Dur:      max(updated-created, 0),
 		Beats:    []provider.Beat{},
 		Children: []*provider.SessionNode{},
 		Source:   "copilot",
 	}
-	if n.Dur = updated - created; n.Dur < 0 || created == 0 {
+	if created == 0 {
 		n.Dur = 0
 	}
 	return n
@@ -196,38 +152,19 @@ func (s *session) subagentNode(sa *subagent, dir string, nowMS int64, locked boo
 	if st == nil {
 		st = &stream{}
 	}
-	agent := sa.name
-	if agent == "" {
-		agent = "task"
-	}
-	title := ""
+	agent := cmp.Or(sa.name, "task")
+	var desc string
 	if t := s.tasks[sa.id]; t != nil {
-		title = t.description
+		desc = t.description
 	}
-	if title == "" {
-		title = sa.displayName
-	}
-	if title == "" {
-		title = agent
-	}
-	model := sa.model
-	if model == "" {
-		model = st.lastModel
-	}
-	created := sa.startMS
-	if created == 0 {
-		created = st.firstMS
-	}
-	updated := sa.endMS
-	if updated == 0 {
-		updated = st.lastMS
-	}
+	created := cmp.Or(sa.startMS, st.firstMS)
+	updated := cmp.Or(sa.endMS, st.lastMS)
 	n := &provider.SessionNode{
 		ID:       nodeID(s.id, sa.id),
 		Parent:   nodeID(s.id, sa.parent),
-		Title:    title,
+		Title:    cmp.Or(desc, sa.displayName, agent),
 		Agent:    agent,
-		Model:    optString(model),
+		Model:    provider.OptString(cmp.Or(sa.model, st.lastModel)),
 		Dir:      dir,
 		Created:  created,
 		Updated:  updated,

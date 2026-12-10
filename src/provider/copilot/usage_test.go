@@ -181,7 +181,7 @@ func TestTokensOTelMissingCacheAttributes(t *testing.T) {
 	s := parseFixture(t, "otel-0006")
 	td := tokenData{otel: otelIndex{{"otel-0006", "api-o1"}: {input: 23523}}}
 	got := s.nodeTokens("", td)
-	if got != (nodeTokens{in: 23523, out: 110 + 30, maxctx: 23523, source: srcOTel}) {
+	if got != (nodeTokens{in: 23523, out: 110 + 30, maxctx: 23523}) {
 		t.Fatalf("tokens = %+v", got)
 	}
 	if calls := s.calls("", td); calls[0].In != 23523 || calls[0].Cr != 0 || calls[0].Cw != 0 || calls[0].Ctx != 23523 {
@@ -193,7 +193,7 @@ func TestTokensOTelOnlyForOwningItem(t *testing.T) {
 	// A span for another session, or for a response id no item owns, changes nothing.
 	s := parseFixture(t, "sub-0002")
 	td := tokenData{otel: otelIndex{{"otel-0006", "api-s1"}: {input: 1, out: 1}, {"sub-0002", "api-zz"}: {input: 1}}}
-	if got := s.nodeTokens("", td); got.source != srcOutputOnly || got.out != 100 {
+	if got := s.nodeTokens("", td); got.shutdown || got.out != 100 {
 		t.Fatalf("tokens = %+v", got)
 	}
 }

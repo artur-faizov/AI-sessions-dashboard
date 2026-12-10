@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 
@@ -15,31 +14,6 @@ import (
 )
 
 var errDBNotOpen = errors.New("db_not_found")
-
-// quotePath percent-encodes a filesystem path for a sqlite file: URI,
-// mirroring urllib.parse.quote (safe chars kept: alnum, "-._~/" and ":").
-func quotePath(p string) string {
-	var b strings.Builder
-	for _, r := range p {
-		if isURIUnreserved(r) || r == '/' || r == ':' {
-			b.WriteRune(r)
-			continue
-		}
-		for _, c := range []byte(string(r)) {
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return b.String()
-}
-
-func isURIUnreserved(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-		strings.ContainsRune("-._~", r)
-}
-
-func roDSN(path string) string {
-	return "file:" + quotePath(path) + "?mode=ro"
-}
 
 // validateDB reports whether path exists, opens read-only, and has a session
 // table: session (opencode 1.x) or session_v2 (opencode 2.x).
@@ -50,7 +24,7 @@ func validateDB(path string) (bool, string) {
 	if _, err := os.Stat(path); err != nil {
 		return false, fmt.Sprintf("file not found: %s", path)
 	}
-	pool, err := sql.Open("sqlite", roDSN(path))
+	pool, err := sql.Open("sqlite", provider.RODSN(path))
 	if err != nil {
 		return false, err.Error()
 	}
@@ -70,20 +44,8 @@ func validateDB(path string) (bool, string) {
 
 // ParseDBFlag extracts the --db PATH / --db=PATH CLI override ("" when absent).
 func ParseDBFlag(argv []string) string {
-	for i, a := range argv {
-		if a == "--db" || a == "-db" {
-			if i+1 < len(argv) {
-				return argv[i+1]
-			}
-		}
-		if strings.HasPrefix(a, "--db=") {
-			return strings.TrimPrefix(a, "--db=")
-		}
-		if strings.HasPrefix(a, "-db=") {
-			return strings.TrimPrefix(a, "-db=")
-		}
-	}
-	return ""
+	v, _ := provider.FlagValue(argv, "--db")
+	return v
 }
 
 // dbCandidates returns candidate DB paths in priority order (cli, env, platform defaults), deduplicated.

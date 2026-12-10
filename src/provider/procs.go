@@ -6,48 +6,108 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // ProcDirs is OpenDirs; tests replace it to stay independent of the host's processes.
 var ProcDirs = OpenDirs
+
+// procTTL bounds how old a cached /proc scan may be. One scan serves every
+// provider and every nearby rebuild: reading hundreds of /proc files is the
+// bulk of an idle tree build, and the process list rarely changes within a
+// second. A tool starting or stopping is picked up once the TTL expires.
+const procTTL = time.Second
+
+// procInfo is one process read from /proc. comm and argv are both kept because
+// a process matches a name on either (comm is the truncated thread name, argv
+// the executable basename).
+type procInfo struct {
+	pid   string
+	comm  string
+	argv  string
+	cwd   string
+	ppid  string
+	start int64 // clock ticks since boot, -1 when unreadable
+}
+
+func (p *procInfo) named(name string) bool {
+	return p.comm == name || p.argv == name
+}
+
+// procSnap is one cached scan of /proc, immutable after publication.
+type procSnap struct {
+	at    time.Time
+	boot  int64
+	ok    bool // /proc was readable
+	procs []procInfo
+}
+
+var (
+	procMu    sync.Mutex
+	procCache *procSnap
+	procScan  = scanProcs // tests wrap it to count scans
+)
+
+// procs returns the cached /proc scan, refreshing it when older than procTTL.
+func procs() *procSnap {
+	procMu.Lock()
+	defer procMu.Unlock()
+	if procCache != nil && time.Since(procCache.at) < procTTL {
+		return procCache
+	}
+	procCache = procScan()
+	return procCache
+}
+
+// scanProcs reads every numeric /proc entry once: name (comm and argv[0]),
+// working directory, parent pid and start time.
+func scanProcs() *procSnap {
+	s := &procSnap{at: time.Now(), boot: bootMS()}
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return s
+	}
+	s.ok = true
+	for _, e := range ents {
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		base := filepath.Join("/proc", e.Name())
+		pi := procInfo{pid: e.Name(), start: -1}
+		if b, err := os.ReadFile(filepath.Join(base, "comm")); err == nil {
+			pi.comm = strings.TrimSpace(string(b))
+		}
+		if b, err := os.ReadFile(filepath.Join(base, "cmdline")); err == nil {
+			argv0, _, _ := strings.Cut(string(b), "\x00")
+			pi.argv = filepath.Base(argv0)
+		}
+		pi.cwd, _ = os.Readlink(filepath.Join(base, "cwd"))
+		pi.ppid, pi.start = procStat(base)
+		s.procs = append(s.procs, pi)
+	}
+	return s
+}
 
 // OpenDirs counts running processes per working directory, for processes named name
 // (matched on /proc comm or argv[0] basename). It returns nil whenever the
 // answer is unreliable — no /proc, unreadable entries only, or no matching
 // process at all — so callers fall back to the recency heuristic.
 func OpenDirs(name string) map[string]int {
-	ents, err := os.ReadDir("/proc")
-	if err != nil {
+	s := procs()
+	if !s.ok {
 		return nil
 	}
 	dirs := map[string]int{}
-	for _, e := range ents {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
-		}
-		base := filepath.Join("/proc", e.Name())
-		if !procNamed(base, name) {
-			continue
-		}
-		if cwd, err := os.Readlink(filepath.Join(base, "cwd")); err == nil {
-			dirs[cwd]++
+	for _, p := range s.procs {
+		if p.named(name) && p.cwd != "" {
+			dirs[p.cwd]++
 		}
 	}
 	if len(dirs) == 0 {
 		return nil
 	}
 	return dirs
-}
-
-func procNamed(base, name string) bool {
-	if b, err := os.ReadFile(filepath.Join(base, "comm")); err == nil && strings.TrimSpace(string(b)) == name {
-		return true
-	}
-	if b, err := os.ReadFile(filepath.Join(base, "cmdline")); err == nil {
-		argv0, _, _ := strings.Cut(string(b), "\x00")
-		return filepath.Base(argv0) == name
-	}
-	return false
 }
 
 // DropClosed deactivates root sessions (and their subtrees) that no running
@@ -91,34 +151,26 @@ const clkTck = 100
 // MCP servers) started earlier. A directory with such a process but no
 // children maps to an empty slice. It returns nil when /proc is unavailable.
 func ChildStarts(name string) map[string][]int64 {
-	boot := bootMS()
-	ents, err := os.ReadDir("/proc")
-	if err != nil || boot == 0 {
+	s := procs()
+	if !s.ok || s.boot == 0 {
 		return nil
 	}
 	owners := map[string]string{} // pid of a process named name -> its cwd
-	var others []string
-	for _, e := range ents {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
+	for _, p := range s.procs {
+		if p.named(name) && p.cwd != "" {
+			owners[p.pid] = p.cwd
 		}
-		base := filepath.Join("/proc", e.Name())
-		if procNamed(base, name) {
-			if cwd, err := os.Readlink(filepath.Join(base, "cwd")); err == nil {
-				owners[e.Name()] = cwd
-			}
-			continue
-		}
-		others = append(others, e.Name())
 	}
 	out := map[string][]int64{}
 	for _, cwd := range owners {
 		out[cwd] = []int64{}
 	}
-	for _, pid := range others {
-		ppid, start := procStat(filepath.Join("/proc", pid))
-		if cwd, ok := owners[ppid]; ok && start >= 0 {
-			out[cwd] = append(out[cwd], boot+start*1000/clkTck)
+	for _, p := range s.procs {
+		if p.named(name) {
+			continue
+		}
+		if cwd, ok := owners[p.ppid]; ok && p.start >= 0 {
+			out[cwd] = append(out[cwd], s.boot+p.start*1000/clkTck)
 		}
 	}
 	return out

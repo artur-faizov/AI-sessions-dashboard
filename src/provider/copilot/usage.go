@@ -3,10 +3,10 @@ package copilot
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"os"
-	"strings"
 	"time"
+
+	"github.com/artur-faizov/token-monitor/src/provider"
 
 	_ "modernc.org/sqlite"
 )
@@ -24,21 +24,6 @@ type usageKey struct{ session, agent string }
 // usageIndex groups usage rows by (session_id, agent_id); the root agent is "".
 type usageIndex map[usageKey][]usageRow
 
-func roDSN(path string) string {
-	var b strings.Builder
-	for _, r := range path {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-			strings.ContainsRune("-._~/:", r) {
-			b.WriteRune(r)
-			continue
-		}
-		for _, c := range []byte(string(r)) {
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return "file:" + b.String() + "?mode=ro"
-}
-
 // readUsage loads assistant_usage_events read-only. A missing DB or a missing
 // table yields no rows and no error; other failures (e.g. a locked DB) return
 // the error so the caller can log it, and are otherwise treated as no rows.
@@ -46,7 +31,7 @@ func readUsage(path string) (usageIndex, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, nil
 	}
-	pool, err := sql.Open("sqlite", roDSN(path))
+	pool, err := sql.Open("sqlite", provider.RODSN(path))
 	if err != nil {
 		return nil, err
 	}
@@ -136,18 +121,9 @@ func (p *Provider) loadTokens() tokenData {
 
 // --- token source selection ---
 
-type tokenSource int
-
-const (
-	srcOutputOnly tokenSource = iota
-	srcShutdown
-	srcRows
-	srcOTel
-)
-
 type nodeTokens struct {
 	in, out, cr, cw, reason, maxctx int64
-	source                          tokenSource
+	shutdown                        bool // totals came from session.shutdown
 }
 
 // otelFor returns the export tokens matched to an assistant item: same
@@ -171,7 +147,7 @@ func (s *session) otelNodeTokens(agentID string, idx otelIndex) (nodeTokens, boo
 	if st == nil || len(idx) == 0 {
 		return nodeTokens{}, false
 	}
-	t := nodeTokens{source: srcOTel}
+	t := nodeTokens{}
 	var unmatchedOut int64
 	matched := false
 	for i, it := range st.items {
@@ -213,7 +189,7 @@ func (s *session) nodeTokens(agentID string, td tokenData) nodeTokens {
 	}
 	usage := td.usage
 	if rows := usage[usageKey{session: s.id, agent: agentID}]; len(rows) > 0 {
-		t := nodeTokens{source: srcRows}
+		t := nodeTokens{}
 		for _, r := range rows {
 			t.in += r.in
 			t.out += r.out
@@ -227,7 +203,7 @@ func (s *session) nodeTokens(agentID string, td tokenData) nodeTokens {
 		return t
 	}
 	if agentID == "" && len(s.shutdowns) > 0 {
-		t := nodeTokens{source: srcShutdown}
+		t := nodeTokens{shutdown: true}
 		for _, u := range s.shutdowns {
 			t.in += u.in
 			t.out += u.out
@@ -237,7 +213,7 @@ func (s *session) nodeTokens(agentID string, td tokenData) nodeTokens {
 		}
 		return t
 	}
-	t := nodeTokens{source: srcOutputOnly}
+	t := nodeTokens{}
 	if st := s.streams[agentID]; st != nil {
 		for _, it := range st.items {
 			if it.kind == kindAssistant {

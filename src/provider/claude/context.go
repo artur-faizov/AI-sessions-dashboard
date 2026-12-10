@@ -243,9 +243,7 @@ func firstCallContext(path, mid string) *provider.ContextResp {
 			}
 			// a failed request may be retried with another shape, so the
 			// one that produced this answer is looked up by requestRef
-			var r claudeRequestLine
-			_ = json.Unmarshal([]byte(line), &r)
-			if shape := shapes[reqShape[r.RequestRef]]; shape != nil {
+			if shape := shapes[reqShape[raw.RequestRef]]; shape != nil {
 				items := append(tail, shapeItems(shape)...)
 				return &provider.ContextResp{Mid: mid, Ctx: ctx, Items: provider.FitRecorded(ctx, items)}
 			}
@@ -278,6 +276,8 @@ func fitClaude(ctx, in int64, tail []provider.ContextItem, system *provider.Cont
 // CallContext tells what the input context of a session's first AI call was
 // made of.
 func (c *Provider) CallContext(mid string) (*provider.ContextResp, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for _, s := range c.scanIndex().all() {
 		for _, m := range s.file.messages {
 			if m.role == "assistant" && m.hasUsage {

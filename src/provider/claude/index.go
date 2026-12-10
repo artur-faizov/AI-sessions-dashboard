@@ -1,13 +1,13 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -86,11 +86,12 @@ type claudeRawLine struct {
 	Type      string `json:"type"`
 	UUID      string `json:"uuid"`
 	RequestID string `json:"requestId"`
-	Timestamp string `json:"timestamp"`
-	Cwd       string `json:"cwd"`
-	SessionID string `json:"sessionId"`
-	IsMeta    bool   `json:"isMeta"`
-	AITitle   string `json:"aiTitle"`
+	// RequestRef ties an assistant line to the api-request that produced it.
+	RequestRef string `json:"requestRef"`
+	Timestamp  string `json:"timestamp"`
+	Cwd        string `json:"cwd"`
+	IsMeta     bool   `json:"isMeta"`
+	AITitle    string `json:"aiTitle"`
 	// ContinuedIn is set on a "continued-in" line.
 	ContinuedIn string `json:"continuedInSessionId"`
 	// ForkedFrom marks a line a fork (--fork-session, bb "thread fork") copied
@@ -113,6 +114,10 @@ type claudeRawUsage struct {
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 	OutputTokens             int64 `json:"output_tokens"`
+}
+
+func (u *claudeRawUsage) usage() claudeUsage {
+	return claudeUsage{in: u.InputTokens, out: u.OutputTokens, cr: u.CacheReadInputTokens, cw: u.CacheCreationInputTokens}
 }
 
 type claudeRawBlock struct {
@@ -139,14 +144,10 @@ type claudeAgentMeta struct {
 // --- parsing ---
 
 func claudeParseMS(ts string) int64 {
-	if ts == "" {
-		return 0
+	if t, err := time.Parse(time.RFC3339, ts); err == nil {
+		return t.UnixMilli()
 	}
-	t, err := time.Parse(time.RFC3339, ts)
-	if err != nil {
-		return 0
-	}
-	return t.UnixMilli()
+	return 0
 }
 
 var claudeNoisePrefixes = []string{
@@ -199,172 +200,160 @@ func claudeHumanText(s string) string {
 }
 
 func claudeBlockContentString(raw json.RawMessage) string {
-	if len(raw) == 0 {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
 		return ""
 	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if s, ok := v.(string); ok {
 		return s
 	}
-	var v any
-	if json.Unmarshal(raw, &v) == nil {
-		out, _ := provider.Clip(v)
-		return out
-	}
-	return ""
+	out, _ := provider.Clip(v)
+	return out
 }
 
-// parseClaudeFile parses one JSONL transcript; malformed lines are skipped.
-func parseClaudeFile(path string) *claudeFile {
-	f := &claudeFile{path: path, toolNames: map[string]string{}, toolInputs: map[string]any{}}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return f
+// claudeParser accumulates a transcript line by line. seen and seenReq carry
+// the dedup state across lines, so an appended tail can be parsed continuing
+// the same state instead of re-reading the whole file.
+type claudeParser struct {
+	f       *claudeFile
+	seen    map[string]bool
+	seenReq map[string]*claudeMsg
+}
+
+func newClaudeParser(path string) *claudeParser {
+	return &claudeParser{
+		f:       &claudeFile{path: path, toolNames: map[string]string{}, toolInputs: map[string]any{}},
+		seen:    map[string]bool{},
+		seenReq: map[string]*claudeMsg{},
 	}
-	seen := map[string]bool{}
-	seenReq := map[string]*claudeMsg{}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var raw claudeRawLine
-		if err := json.Unmarshal([]byte(line), &raw); err != nil {
-			continue
-		}
-		switch raw.Type {
-		case "ai-title":
-			if raw.AITitle != "" {
-				f.title = raw.AITitle
-			}
-			continue
-		case "continued-in":
-			f.continuedIn = raw.ContinuedIn
-			continue
-		case "api-request":
-			if ts := claudeParseMS(raw.Timestamp); ts > 0 {
-				f.apiReqs = append(f.apiReqs, ts)
-			}
-			continue
-		case "user", "assistant":
-		default:
-			continue // noise / unknown types
-		}
-		if raw.Message == nil {
-			continue
-		}
-		ts := claudeParseMS(raw.Timestamp)
-		if ts == 0 {
-			continue // no valid timestamp: skip silently
-		}
-		m := &claudeMsg{mid: raw.UUID, role: raw.Type, timeMS: ts}
-		if raw.ForkedFrom != nil {
-			m.forkSrc = raw.ForkedFrom.SessionID
-		}
-		dupReq := false
-		if raw.Type == "assistant" {
-			if raw.UUID != "" {
-				if seen[raw.UUID] {
-					continue // retry duplicate: keep first
-				}
-				seen[raw.UUID] = true
-			}
-			// One API request is written as multiple assistant lines (one per
-			// content block), each repeating the usage block. Count usage once
-			// per request, on its first line, to avoid overcounting. Early lines
-			// may carry a partial streaming output count (e.g. 8 instead of 3020),
-			// so keep the max of each field seen across the request's lines.
-			if raw.RequestID != "" {
-				if first := seenReq[raw.RequestID]; first != nil {
-					dupReq = true
-					if ts > first.endMS {
-						first.endMS = ts
-					}
-					if u := raw.Message.Usage; u != nil {
-						first.usage = first.usage.max(claudeUsage{
-							in:  u.InputTokens,
-							out: u.OutputTokens,
-							cr:  u.CacheReadInputTokens,
-							cw:  u.CacheCreationInputTokens,
-						})
-						first.hasUsage = first.usage.nonzero() && first.model != "<synthetic>"
-					}
-				} else {
-					seenReq[raw.RequestID] = m
-					m.endMS = ts
-				}
-			}
-			m.model = raw.Message.Model
-			if !dupReq {
-				if raw.Message.Usage != nil {
-					m.usage = claudeUsage{
-						in:  raw.Message.Usage.InputTokens,
-						out: raw.Message.Usage.OutputTokens,
-						cr:  raw.Message.Usage.CacheReadInputTokens,
-						cw:  raw.Message.Usage.CacheCreationInputTokens,
-					}
-				}
-				if m.usage.nonzero() && m.model != "<synthetic>" {
-					m.hasUsage = true
-				}
-			}
-		}
-		if raw.Type == "user" {
-			m.meta = raw.IsMeta
-		}
-		if raw.Cwd != "" && f.cwd == "" {
-			f.cwd = raw.Cwd
-		}
-		if f.firstMS == 0 || ts < f.firstMS {
-			f.firstMS = ts
-		}
-		if ts > f.lastMS {
-			f.lastMS = ts
-		}
-		// content: plain string or block array
-		var blocks []claudeRawBlock
-		if len(raw.Message.Content) > 0 {
-			var s string
-			if json.Unmarshal(raw.Message.Content, &s) == nil {
-				if raw.Type == "user" && !raw.IsMeta {
-					m.human = claudeHumanText(s)
-				}
-				if m.human == "" {
-					m.texts = []string{s}
-				}
-			} else if json.Unmarshal(raw.Message.Content, &blocks) == nil {
-				for _, b := range blocks {
-					switch b.Type {
-					case "text":
-						m.texts = append(m.texts, b.Text)
-						if raw.Type == "user" && claudeHumanText(b.Text) != "" {
-							m.txtBlk = true
-						}
-					case "image":
-						if raw.Type == "user" {
-							m.imgBlk = true
-						}
-					case "tool_use":
-						m.toolUses = append(m.toolUses, claudeToolUse{id: b.ID, name: b.Name, input: b.Input})
-						if b.ID != "" && b.Name != "" {
-							f.toolNames[b.ID] = b.Name
-						}
-						if b.ID != "" {
-							f.toolInputs[b.ID] = b.Input
-						}
-					case "tool_result":
-						m.toolResults = append(m.toolResults, claudeToolResult{
-							id:      b.ToolUseID,
-							content: claudeBlockContentString(b.Content),
-							isErr:   b.IsError,
-						})
-					}
-				}
-			}
-		}
-		f.messages = append(f.messages, m)
+}
+
+// apply parses one transcript line; malformed lines are skipped.
+func (p *claudeParser) apply(line string) {
+	f, seen, seenReq := p.f, p.seen, p.seenReq
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
 	}
-	return f
+	var raw claudeRawLine
+	if err := json.Unmarshal([]byte(line), &raw); err != nil {
+		return
+	}
+	switch raw.Type {
+	case "ai-title":
+		if raw.AITitle != "" {
+			f.title = raw.AITitle
+		}
+		return
+	case "continued-in":
+		f.continuedIn = raw.ContinuedIn
+		return
+	case "api-request":
+		if ts := claudeParseMS(raw.Timestamp); ts > 0 {
+			f.apiReqs = append(f.apiReqs, ts)
+		}
+		return
+	case "user", "assistant":
+	default:
+		return // noise / unknown types
+	}
+	if raw.Message == nil {
+		return
+	}
+	ts := claudeParseMS(raw.Timestamp)
+	if ts == 0 {
+		return // no valid timestamp: skip silently
+	}
+	m := &claudeMsg{mid: raw.UUID, role: raw.Type, timeMS: ts}
+	if raw.ForkedFrom != nil {
+		m.forkSrc = raw.ForkedFrom.SessionID
+	}
+	dupReq := false
+	if raw.Type == "assistant" {
+		if raw.UUID != "" {
+			if seen[raw.UUID] {
+				return // retry duplicate: keep first
+			}
+			seen[raw.UUID] = true
+		}
+		// One API request is written as multiple assistant lines (one per
+		// content block), each repeating the usage block. Count usage once
+		// per request, on its first line, to avoid overcounting. Early lines
+		// may carry a partial streaming output count (e.g. 8 instead of 3020),
+		// so keep the max of each field seen across the request's lines.
+		if raw.RequestID != "" {
+			if first := seenReq[raw.RequestID]; first != nil {
+				dupReq = true
+				if ts > first.endMS {
+					first.endMS = ts
+				}
+				if u := raw.Message.Usage; u != nil {
+					first.usage = first.usage.max(u.usage())
+					first.hasUsage = first.usage.nonzero() && first.model != "<synthetic>"
+				}
+			} else {
+				seenReq[raw.RequestID] = m
+				m.endMS = ts
+			}
+		}
+		m.model = raw.Message.Model
+		if u := raw.Message.Usage; u != nil && !dupReq {
+			m.usage = u.usage()
+			m.hasUsage = m.usage.nonzero() && m.model != "<synthetic>"
+		}
+	}
+	m.meta = raw.Type == "user" && raw.IsMeta
+	if raw.Cwd != "" && f.cwd == "" {
+		f.cwd = raw.Cwd
+	}
+	if f.firstMS == 0 || ts < f.firstMS {
+		f.firstMS = ts
+	}
+	if ts > f.lastMS {
+		f.lastMS = ts
+	}
+	// content: plain string or block array
+	var blocks []claudeRawBlock
+	if len(raw.Message.Content) > 0 {
+		var s string
+		if json.Unmarshal(raw.Message.Content, &s) == nil {
+			if raw.Type == "user" && !raw.IsMeta {
+				m.human = claudeHumanText(s)
+			}
+			if m.human == "" {
+				m.texts = []string{s}
+			}
+		} else if json.Unmarshal(raw.Message.Content, &blocks) == nil {
+			for _, b := range blocks {
+				switch b.Type {
+				case "text":
+					m.texts = append(m.texts, b.Text)
+					if raw.Type == "user" && claudeHumanText(b.Text) != "" {
+						m.txtBlk = true
+					}
+				case "image":
+					if raw.Type == "user" {
+						m.imgBlk = true
+					}
+				case "tool_use":
+					m.toolUses = append(m.toolUses, claudeToolUse{id: b.ID, name: b.Name, input: b.Input})
+					if b.ID != "" && b.Name != "" {
+						f.toolNames[b.ID] = b.Name
+					}
+					if b.ID != "" {
+						f.toolInputs[b.ID] = b.Input
+					}
+				case "tool_result":
+					m.toolResults = append(m.toolResults, claudeToolResult{
+						id:      b.ToolUseID,
+						content: claudeBlockContentString(b.Content),
+						isErr:   b.IsError,
+					})
+				}
+			}
+		}
+	}
+	f.messages = append(f.messages, m)
 }
 
 // --- index over the projects dir ---
@@ -401,14 +390,7 @@ func (idx *claudeIndex) lookup(id string) *claudeSession {
 }
 
 func (idx *claudeIndex) all() []*claudeSession {
-	out := make([]*claudeSession, 0, len(idx.sessions)+len(idx.agents))
-	for _, s := range idx.sessions {
-		out = append(out, s)
-	}
-	for _, s := range idx.agents {
-		out = append(out, s)
-	}
-	return out
+	return append(slices.Collect(maps.Values(idx.sessions)), slices.Collect(maps.Values(idx.agents))...)
 }
 
 // scanIndex walks the root dir and parses every main and subagent transcript,
@@ -643,27 +625,30 @@ func claudeLauncher(ss map[string]*claudeSession, id string, ok func(*claudeSess
 	return best
 }
 
-// loadFile parses a transcript, caching by mtime.
+// loadFile parses a transcript, caching by file identity and parsing only the
+// newly appended tail; a truncated or rewritten file is re-parsed from the
+// start. An unterminated trailing line stays at offset until its newline
+// arrives. Called with c.mu held.
 func (c *Provider) loadFile(path string) *claudeFile {
 	info, err := os.Stat(path)
 	if err != nil {
 		return &claudeFile{path: path, toolNames: map[string]string{}}
 	}
-	mtime := info.ModTime().UnixNano()
-	c.mu.Lock()
-	if cf, ok := c.cache[path]; ok && cf.mtime == mtime {
-		c.mu.Unlock()
-		return cf.parsed
-	}
-	c.mu.Unlock()
-	f := parseClaudeFile(path)
-	c.mu.Lock()
 	if c.cache == nil {
 		c.cache = map[string]cachedFile{}
 	}
-	c.cache[path] = cachedFile{mtime: mtime, parsed: f}
-	c.mu.Unlock()
-	return f
+	cf := c.cache[path]
+	switch {
+	case provider.FileReplaced(path, cf.info, info, cf.offset, cf.mark):
+		cf = cachedFile{p: newClaudeParser(path)}
+	case provider.FileUnchanged(cf.info, info):
+		return cf.p.f
+	}
+	cf.offset = provider.TailFile(path, cf.offset, func(b []byte) { cf.p.apply(string(b)) })
+	cf.mark = provider.ReadMark(path, cf.offset)
+	cf.info = info
+	c.cache[path] = cf
+	return cf.p.f
 }
 
 func (c *Provider) findSessionFile(sid string) *claudeFile {
@@ -702,12 +687,7 @@ func (f *claudeFile) humanTrig(m *claudeMsg) provider.Trig {
 
 // asksHuman reports whether an assistant line calls AskUserQuestion.
 func (m *claudeMsg) asksHuman() bool {
-	for _, tu := range m.toolUses {
-		if provider.IsAskTool(tu.name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(m.toolUses, func(tu claudeToolUse) bool { return provider.IsAskTool(tu.name) })
 }
 
 func (f *claudeFile) calls() []provider.CallRec {
@@ -853,7 +833,7 @@ func (f *claudeFile) pendingSegs(nowMS int64) []provider.Seg {
 			reqs = append(reqs, t)
 		}
 	}
-	sort.Slice(reqs, func(i, j int) bool { return reqs[i] < reqs[j] })
+	slices.Sort(reqs)
 	var segs []provider.Seg
 	for i, st := range reqs {
 		end := nowMS
@@ -872,14 +852,11 @@ func (f *claudeFile) pendingSegs(nowMS int64) []provider.Seg {
 
 func (f *claudeFile) prompt() []string {
 	texts := []string{}
+	total := 0
 	for _, m := range f.messages {
 		if m.role == "user" && m.human != "" {
 			texts = append(texts, m.human)
-			total := 0
-			for _, x := range texts {
-				total += len([]rune(x))
-			}
-			if total > 20000 {
+			if total += len([]rune(m.human)); total > 20000 {
 				break
 			}
 		}
@@ -914,8 +891,9 @@ func (f *claudeFile) stats() (in, out, cr, cw, maxctx int64, model string, beats
 	for _, m := range f.messages {
 		if m.role != "assistant" {
 			lastIn = m
+			continue
 		}
-		if m.role != "assistant" || !m.hasUsage {
+		if !m.hasUsage {
 			continue
 		}
 		in += m.usage.in
@@ -948,8 +926,9 @@ func (f *claudeFile) trigger(mid string) (*provider.TriggerResp, bool) {
 		if m.mid != mid {
 			continue
 		}
+		res := &provider.TriggerResp{Case: "start", Parts: []any{}, Reply: f.reply(i)}
 		if i == 0 {
-			return &provider.TriggerResp{Case: "start", Time: nil, Parts: []any{}, Reply: f.reply(i)}, true
+			return res, true
 		}
 		// A slash command writes its expansion as isMeta lines right after
 		// the typed prompt; show the prompt rather than the empty expansion.
@@ -958,13 +937,11 @@ func (f *claudeFile) trigger(mid string) (*provider.TriggerResp, bool) {
 			j--
 		}
 		prev := f.messages[j]
-		res := &provider.TriggerResp{Time: prev.timeMS, Parts: []any{}, Reply: f.reply(i)}
+		res.Time = prev.timeMS
 		if prev.role == "user" {
-			res.Case = "user"
-			res.Parts = f.userParts(prev)
+			res.Case, res.Parts = "user", f.userParts(prev)
 		} else {
-			res.Case = "assistant"
-			res.Parts = f.assistantParts(prev)
+			res.Case, res.Parts = "assistant", f.assistantParts(prev)
 		}
 		return res, true
 	}
@@ -985,13 +962,11 @@ func (f *claudeFile) reply(i int) []any {
 			if strings.TrimSpace(txt) == "" {
 				continue
 			}
-			t, cut := provider.Clip(txt)
-			parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+			parts = append(parts, provider.TextPart(txt))
 		}
 		for _, tu := range m.toolUses {
 			if provider.IsAskTool(tu.name) {
-				in, cutI := provider.Clip(tu.input)
-				parts = append(parts, provider.TriggerPartTool{Kind: "tool", Tool: tu.name, Input: in, CutI: cutI})
+				parts = append(parts, provider.ToolPart(tu.name, nil, tu.input, nil))
 			}
 		}
 	}
@@ -1001,27 +976,17 @@ func (f *claudeFile) reply(i int) []any {
 func (f *claudeFile) userParts(m *claudeMsg) []any {
 	parts := []any{}
 	if m.human != "" {
-		t, cut := provider.Clip(m.human)
-		parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+		parts = append(parts, provider.TextPart(m.human))
 	}
 	for _, tr := range m.toolResults {
 		tool := f.toolNames[tr.id]
 		if tool == "" {
 			tool = "tool"
 		}
-		in, cutI := provider.Clip(provider.InputText(f.toolInputs[tr.id]))
-		out, cutO := provider.Clip(tr.content)
-		parts = append(parts, provider.TriggerPartTool{
-			Kind: "tool", Tool: tool, Status: nil,
-			Input: in, CutI: cutI, Output: out, CutO: cutO,
-		})
+		parts = append(parts, provider.ToolPart(tool, nil, provider.InputText(f.toolInputs[tr.id]), tr.content))
 	}
 	for _, tu := range m.toolUses {
-		in, cutI := provider.Clip(tu.input)
-		parts = append(parts, provider.TriggerPartTool{
-			Kind: "tool", Tool: tu.name, Status: nil,
-			Input: in, CutI: cutI, Output: "",
-		})
+		parts = append(parts, provider.ToolPart(tu.name, nil, tu.input, nil))
 	}
 	return parts
 }
@@ -1032,15 +997,10 @@ func (f *claudeFile) assistantParts(m *claudeMsg) []any {
 		if txt == "" {
 			continue
 		}
-		t, cut := provider.Clip(txt)
-		parts = append(parts, provider.TriggerPartText{Kind: "text", Text: t, Cut: cut})
+		parts = append(parts, provider.TextPart(txt))
 	}
 	for _, tu := range m.toolUses {
-		in, cutI := provider.Clip(tu.input)
-		parts = append(parts, provider.TriggerPartTool{
-			Kind: "tool", Tool: tu.name, Status: nil,
-			Input: in, CutI: cutI, Output: "",
-		})
+		parts = append(parts, provider.ToolPart(tu.name, nil, tu.input, nil))
 	}
 	return parts
 }
@@ -1048,6 +1008,8 @@ func (f *claudeFile) assistantParts(m *claudeMsg) []any {
 // --- tree assembly ---
 
 func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idx := c.scanIndex()
 	nodes := map[string]*provider.SessionNode{}
 	launched := map[string][]*claudeSession{} // parent id -> its subagents
@@ -1077,7 +1039,7 @@ func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, 
 		attach(n)
 	}
 
-	var roots []*provider.SessionNode
+	roots := []*provider.SessionNode{}
 	for _, n := range nodes {
 		if n.Parent == nil {
 			roots = append(roots, n)
@@ -1095,55 +1057,21 @@ func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, 
 		if provider.WantBeats(n, beatsFrom) {
 			f := idx.lookup(id).file
 			_, _, _, _, _, _, beats, _ := f.stats()
-			sort.Slice(beats, func(i, j int) bool { return beats[i][0] < beats[j][0] })
+			slices.SortFunc(beats, func(a, b provider.Beat) int { return cmp.Compare(a[0], b[0]) })
 			// A busy session whose transcript ends on an input line has its
 			// next request in flight.
 			if k := len(f.messages); n.State == provider.StateBusy && k > 0 && f.messages[k-1].role != "assistant" {
 				beats = append(beats, provider.Beat{f.messages[k-1].timeMS, 0})
 			}
-			if beats == nil {
-				beats = []provider.Beat{}
-			}
-			n.Beats = beats
+			n.Beats = append([]provider.Beat{}, beats...)
 		}
 	}
 
-	var fill func(n *provider.SessionNode) provider.SubtreeSums
-	fill = func(n *provider.SessionNode) provider.SubtreeSums {
-		t := provider.SubtreeSums{In: n.In, Out: n.Out, Reason: n.Reason, Cr: n.Cr, Cw: n.Cw}
-		for _, ch := range n.Children {
-			st := fill(ch)
-			t.In += st.In
-			t.Out += st.Out
-			t.Reason += st.Reason
-			t.Cr += st.Cr
-			t.Cw += st.Cw
-			provider.ByModelMerge(n.ByModel, ch.ByModel)
-		}
-		n.Subtree = &t
-		claudeSortNodes(n.Children)
-		return t
-	}
 	for _, r := range roots {
-		fill(r)
+		provider.FillSubtree(r, provider.SortNodes)
 	}
-	claudeSortNodes(roots)
-	if roots == nil {
-		roots = []*provider.SessionNode{}
-	}
+	provider.SortNodes(roots)
 	return roots, nil
-}
-
-// claudeSortNodes orders nodes newest first. A resumed session copies its
-// history and so shares its start time with the one it continues: the id
-// settles such ties, else the two would swap places from scan to scan.
-func claudeSortNodes(ns []*provider.SessionNode) {
-	sort.Slice(ns, func(i, j int) bool {
-		if ns[i].Created != ns[j].Created {
-			return ns[i].Created > ns[j].Created
-		}
-		return ns[i].ID < ns[j].ID
-	})
 }
 
 func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode {
@@ -1157,49 +1085,28 @@ func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode
 		ID:       s.id,
 		Parent:   parent,
 		Title:    s.file.title,
-		Agent:    nil,
 		Model:    modelV,
-		Dir:      s.file.cwd,
+		Dir:      cmp.Or(s.file.cwd, s.dirHint),
 		MaxCtx:   maxctx,
 		In:       in,
 		Out:      out,
-		Reason:   0,
 		Cr:       cr,
 		Cw:       cw,
 		Created:  s.file.firstMS,
 		Updated:  updated,
 		Active:   updated > 0 && nowMS-updated < provider.ActiveWindowMS,
+		Dur:      max(updated-s.file.firstMS, 0),
 		Beats:    []provider.Beat{},
 		Children: []*provider.SessionNode{},
-		Subtree:  nil,
 		ByModel:  byModel,
 		Source:   "claude",
 	}
-	if n.Dur = updated - n.Created; n.Dur < 0 {
-		n.Dur = 0
-	}
 	n.Dur = provider.ActiveDur(n.Dur, s.file.calls())
-	if n.Dir == "" {
-		n.Dir = s.dirHint
-	}
 	if s.isAgent {
-		agent := s.meta.AgentType
-		if agent == "" {
-			agent = "tool"
-		}
+		agent := cmp.Or(s.meta.AgentType, "tool")
 		n.Agent = agent
-		if n.Title == "" {
-			n.Title = s.meta.Description
-			if n.Title == "" {
-				n.Title = agent
-			}
-		}
+		n.Title = cmp.Or(n.Title, s.meta.Description, agent)
 	}
-	if n.Title == "" {
-		n.Title = s.file.promptTitle()
-	}
-	if n.Title == "" {
-		n.Title = "(untitled)"
-	}
+	n.Title = cmp.Or(n.Title, s.file.promptTitle(), "(untitled)")
 	return n
 }

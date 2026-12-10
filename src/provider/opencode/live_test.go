@@ -1,10 +1,40 @@
 package opencode
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
+
+// sessionState derives the live state of an active session from its newest
+// message: a user message or an assistant step that ended in tool calls is
+// busy, a finished assistant turn is idle, and an unfinished one is busy
+// unless one of its running tools waits for the human. children are the
+// start times of the opencode process children in the session's dir (nil
+// when unknown).
+func sessionState(pool *sql.DB, sid string, nowMS int64, children []int64) (string, error) {
+	st, err := openStore(pool)
+	if err != nil {
+		return "", err
+	}
+	msgs, err := st.messages(sid, 0)
+	if err != nil {
+		return "", err
+	}
+	last := lastLiveMsg(msgs)
+	if last == nil || last.d == nil {
+		return "", nil
+	}
+	var pds []map[string]any
+	if last.d["role"] == "assistant" && num(sub(last.d, "time")["completed"]) == 0 {
+		pds, err = st.partsOf(last.id)
+		if err != nil {
+			return "", err
+		}
+	}
+	return deriveState(last.d, pds, nowMS, children), nil
+}
 
 func TestSessionState(t *testing.T) {
 	const now = 100000

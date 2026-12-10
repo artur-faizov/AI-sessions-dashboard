@@ -2,10 +2,12 @@ package opencode
 
 import (
 	"database/sql"
+	"strconv"
 	"strings"
 )
 
-// store reads one opencode database in either of its layouts:
+// store reads one opencode database in either of its layouts, or both at
+// once:
 //   - v1 (opencode 1.x): tables session, message, part; a message's role is
 //     in its data JSON and all of its content is in part rows.
 //   - v2 (opencode 2.x): tables session_v2, session_message, session_part; a
@@ -18,7 +20,14 @@ import (
 // not care which layout the database has.
 type store struct {
 	pool *sql.DB
+	v1   bool
 	v2   bool
+	// rows collects parsed rows of the session being recomputed, falling back
+	// to the previous computation's cache; nil outside a cached recompute.
+	rows *rowCache
+	// vers holds batch fingerprints for the whole build; nil makes
+	// sessionFactsCached fall back to per-session fingerprint queries.
+	vers map[string]sessVer
 }
 
 // msg is one message of a session, its data in the v1 shape (nil when the
@@ -27,6 +36,7 @@ type msg struct {
 	id      string
 	sid     string
 	created int64
+	v2      bool
 	d       map[string]any
 }
 
@@ -52,133 +62,151 @@ type sessRow struct {
 	in, out, reason, cr, cw, created, updated int64
 }
 
+// scanRows closes rows and collects one value per row via scan; a query error
+// is returned as is.
+func scanRows[T any](rows *sql.Rows, err error, scan func(*sql.Rows) (T, error)) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 // tableNames lists which of the session tables the database has.
 func tableNames(pool *sql.DB) (v1, v2 bool, err error) {
 	rows, err := pool.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session', 'session_v2')`)
+	names, err := scanRows(rows, err,
+		func(rows *sql.Rows) (name string, err error) { return name, rows.Scan(&name) })
 	if err != nil {
 		return false, false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return false, false, err
-		}
+	for _, name := range names {
 		v1 = v1 || name == "session"
 		v2 = v2 || name == "session_v2"
 	}
-	return v1, v2, rows.Err()
+	return v1, v2, nil
 }
 
-// openStore tells the layout of the database behind pool. When both
-// layouts are present, v2 wins once it has a session.
+// openStore tells which layouts the database behind pool has; both are
+// read when both are present.
 func openStore(pool *sql.DB) (*store, error) {
 	v1, v2, err := tableNames(pool)
 	if err != nil {
 		return nil, err
 	}
-	if v2 && v1 {
-		var any2 int
-		if err := pool.QueryRow(`SELECT EXISTS (SELECT 1 FROM session_v2)`).Scan(&any2); err != nil {
-			return nil, err
-		}
-		v2 = any2 == 1
-	}
-	return &store{pool: pool, v2: v2}, nil
+	return &store{pool: pool, v1: v1, v2: v2}, nil
 }
 
-func (s *store) sessionTable() string {
-	if s.v2 {
-		return "session_v2"
+// sessV2 reports whether sid lives in the v2 layout. With both layouts
+// present a session missing from session_v2 falls back to v1.
+func (s *store) sessV2(sid string) (bool, error) {
+	if !s.v1 || !s.v2 {
+		return s.v2, nil
 	}
-	return "session"
+	var in2 int
+	if err := s.pool.QueryRow(`SELECT EXISTS (SELECT 1 FROM session_v2 WHERE id = ?)`, sid).Scan(&in2); err != nil {
+		return false, err
+	}
+	return in2 == 1, nil
 }
 
-// sessions lists the sessions that are not archived and have a directory.
+// sessions lists the sessions that are not archived and have a directory,
+// from every layout the database has.
 func (s *store) sessions() ([]sessRow, error) {
-	rows, err := s.pool.Query(
-		`SELECT id, parent_id, title, agent, model, directory,
-		         tokens_input, tokens_output, tokens_reasoning,
-		         tokens_cache_read, tokens_cache_write,
-		         time_created, time_updated
-		 FROM ` + s.sessionTable() + ` WHERE time_archived IS NULL AND directory != ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []sessRow
-	for rows.Next() {
-		var r sessRow
-		if err := rows.Scan(&r.id, &r.parent, &r.title, &r.agent, &r.model, &r.dir,
-			&r.in, &r.out, &r.reason, &r.cr, &r.cw, &r.created, &r.updated); err != nil {
+	for _, t := range s.sessionTables() {
+		rows, err := s.pool.Query(
+			`SELECT id, parent_id, title, agent, model, directory,
+			         tokens_input, tokens_output, tokens_reasoning,
+			         tokens_cache_read, tokens_cache_write,
+			         time_created, time_updated
+			 FROM ` + t + ` WHERE time_archived IS NULL AND directory != ''`)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		for rows.Next() {
+			var r sessRow
+			if err := rows.Scan(&r.id, &r.parent, &r.title, &r.agent, &r.model, &r.dir,
+				&r.in, &r.out, &r.reason, &r.cr, &r.cw, &r.created, &r.updated); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// eachAssistant calls fn with every assistant message of the sessions that
-// sessions lists.
-func (s *store) eachAssistant(fn func(sid string, d map[string]any)) error {
-	q := `SELECT m.session_id, '', m.data FROM message m
-		 JOIN session s ON s.id = m.session_id
-		 WHERE s.time_archived IS NULL AND s.directory != ''
-		   AND m.data LIKE '%"role":"assistant"%'`
+func (s *store) sessionTables() []string {
+	var out []string
+	if s.v1 {
+		out = append(out, "session")
+	}
 	if s.v2 {
-		q = `SELECT m.session_id, m.type, m.data FROM session_message m
-		 JOIN session_v2 s ON s.id = m.session_id
-		 WHERE s.time_archived IS NULL AND s.directory != '' AND m.type = 'assistant'`
+		out = append(out, "session_v2")
 	}
-	rows, err := s.pool.Query(q)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var sid, typ, data string
-		if err := rows.Scan(&sid, &typ, &data); err != nil {
-			return err
-		}
-		if d := s.msgData(typ, data); d != nil && d["role"] == "assistant" {
-			fn(sid, d)
-		}
-	}
-	return rows.Err()
+	return out
 }
 
 // messages lists a session's messages created at sinceMs or later, oldest first.
+// With a row cache set, rows whose time_updated is unchanged keep their parsed
+// JSON; only new or changed rows are parsed.
 func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
-	q := `SELECT id, time_created, '', data FROM message
-		 WHERE session_id = ? AND time_created >= ? ORDER BY time_created, id`
-	if s.v2 {
-		q = `SELECT id, time_created, type, data FROM session_message
-		 WHERE session_id = ? AND time_created >= ? ORDER BY seq, id`
-	}
-	rows, err := s.pool.Query(q, sid, sinceMs)
+	v2, err := s.sessV2(sid)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []msg
-	for rows.Next() {
-		var m msg
-		var typ, data string
-		if err := rows.Scan(&m.id, &m.created, &typ, &data); err != nil {
-			return nil, err
-		}
-		m.sid, m.d = sid, s.msgData(typ, data)
-		out = append(out, m)
+	q := `SELECT id, time_created, time_updated, '', data FROM message
+		 WHERE session_id = ? AND time_created >= ? ORDER BY time_created, id`
+	if v2 {
+		q = `SELECT id, time_created, time_updated, type, data FROM session_message
+		 WHERE session_id = ? AND time_created >= ? ORDER BY seq, id`
 	}
-	return out, rows.Err()
+	rows, err := s.pool.Query(q, sid, sinceMs)
+	return scanRows(rows, err, func(rows *sql.Rows) (msg, error) {
+		var m msg
+		var updated int64
+		var typ, data string
+		if err := rows.Scan(&m.id, &m.created, &updated, &typ, &data); err != nil {
+			return msg{}, err
+		}
+		if cm, ok := s.rows.msg(m.id, updated); ok {
+			return cm, nil
+		}
+		m.sid, m.v2, m.d = sid, v2, msgData(v2, typ, data)
+		s.rows.putMsg(m.id, updated, m)
+		return m, nil
+	})
 }
 
 // message returns one message by id; ok is false when there is none.
 func (s *store) message(mid string) (m msg, ok bool, err error) {
-	q := `SELECT id, session_id, time_created, '', data FROM message WHERE id = ?`
 	if s.v2 {
-		q = `SELECT id, session_id, time_created, type, data FROM session_message WHERE id = ?`
+		m, ok, err = s.messageQuery(true, `SELECT id, session_id, time_created, type, data FROM session_message WHERE id = ?`, mid)
+		if err != nil || ok {
+			return m, ok, err
+		}
 	}
+	if s.v1 {
+		return s.messageQuery(false, `SELECT id, session_id, time_created, '', data FROM message WHERE id = ?`, mid)
+	}
+	return m, false, nil
+}
+
+func (s *store) messageQuery(v2 bool, q, mid string) (m msg, ok bool, err error) {
 	var typ, data string
 	err = s.pool.QueryRow(q, mid).Scan(&m.id, &m.sid, &m.created, &typ, &data)
 	if err == sql.ErrNoRows {
@@ -187,50 +215,60 @@ func (s *store) message(mid string) (m msg, ok bool, err error) {
 	if err != nil {
 		return m, false, err
 	}
-	m.d = s.msgData(typ, data)
+	m.v2, m.d = v2, msgData(v2, typ, data)
 	return m, true, nil
 }
 
 // parts lists all parts of a session in message order, then part order.
+// With a row cache set, unchanged rows keep their parsed JSON.
 func (s *store) parts(sid string) ([]part, error) {
-	if s.v2 {
-		return s.partsV2(sid)
-	}
-	rows, err := s.pool.Query(
-		`SELECT p.message_id, COALESCE(m.data, ''), p.data FROM part p
-		 LEFT JOIN message m ON m.id = p.message_id
-		 WHERE p.session_id = ? ORDER BY m.time_created, m.id, p.id`, sid)
+	v2, err := s.sessV2(sid)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []part
-	for rows.Next() {
-		var mid, mdata, pdata string
-		if err := rows.Scan(&mid, &mdata, &pdata); err != nil {
-			return nil, err
+	if v2 {
+		return s.partsV2(sid)
+	}
+	rows, err := s.pool.Query(
+		`SELECT p.id, p.message_id, p.time_updated, COALESCE(m.data, ''), p.data FROM part p
+		 LEFT JOIN message m ON m.id = p.message_id
+		 WHERE p.session_id = ? ORDER BY m.time_created, m.id, p.id`, sid)
+	return scanRows(rows, err, func(rows *sql.Rows) (part, error) {
+		var pid, mid, mdata, pdata string
+		var updated int64
+		if err := rows.Scan(&pid, &mid, &updated, &mdata, &pdata); err != nil {
+			return part{}, err
+		}
+		if cp, ok := s.rows.part(pid, updated); ok {
+			return cp, nil
 		}
 		var role any
-		if md := decodeData(mdata); md != nil {
+		if cm, ok := s.rows.msgAny(mid); ok {
+			role = cm.role()
+		} else if md := decodeData(mdata); md != nil {
 			role = md["role"]
 		}
-		out = append(out, part{mid: mid, role: role, d: decodeData(pdata)})
-	}
-	return out, rows.Err()
+		p := part{mid: mid, role: role, d: decodeData(pdata)}
+		s.rows.putPart(pid, updated, p)
+		return p, nil
+	})
 }
 
 // partsOf lists the parts of one message in part order.
 func (s *store) partsOf(mid string) ([]map[string]any, error) {
-	if s.v2 {
-		m, ok, err := s.message(mid)
-		if err != nil || !ok {
-			return nil, err
-		}
+	m, ok, err := s.message(mid)
+	if err != nil {
+		return nil, err
+	}
+	if ok && m.v2 {
 		rows, err := s.partRowsV2(`message_id = ?`, mid)
 		if err != nil {
 			return nil, err
 		}
 		return msgPartsV2(m.d, rows[mid]), nil
+	}
+	if !s.v1 {
+		return nil, nil
 	}
 	rows, err := s.pool.Query("SELECT data FROM part WHERE message_id = ? ORDER BY id", mid)
 	if err != nil {
@@ -250,9 +288,9 @@ func (s *store) partsOf(mid string) ([]map[string]any, error) {
 
 // msgData decodes a message's data JSON into the v1 shape. typ is the v2
 // type column ("" for v1, whose role is in the JSON already).
-func (s *store) msgData(typ, data string) map[string]any {
+func msgData(v2 bool, typ, data string) map[string]any {
 	d := decodeData(data)
-	if !s.v2 || d == nil {
+	if !v2 || d == nil {
 		return d
 	}
 	switch typ {
@@ -274,9 +312,10 @@ func (s *store) msgData(typ, data string) map[string]any {
 }
 
 // partRowsV2 reads session_part rows matching where, grouped by message id,
-// each group in ordinal order and in the v1 shape.
+// each group in ordinal order and in the v1 shape. With a row cache set,
+// unchanged rows keep their parsed JSON.
 func (s *store) partRowsV2(where string, arg string) (map[string][]map[string]any, error) {
-	rows, err := s.pool.Query(`SELECT message_id, data FROM session_part WHERE `+where+` ORDER BY message_id, ordinal`, arg)
+	rows, err := s.pool.Query(`SELECT message_id, ordinal, time_updated, data FROM session_part WHERE `+where+` ORDER BY message_id, ordinal`, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -284,10 +323,19 @@ func (s *store) partRowsV2(where string, arg string) (map[string][]map[string]an
 	out := map[string][]map[string]any{}
 	for rows.Next() {
 		var mid, data string
-		if err := rows.Scan(&mid, &data); err != nil {
+		var ordinal int
+		var updated int64
+		if err := rows.Scan(&mid, &ordinal, &updated, &data); err != nil {
 			return nil, err
 		}
-		out[mid] = append(out[mid], partV2(decodeData(data)))
+		key := mid + "|" + strconv.Itoa(ordinal)
+		if cp, ok := s.rows.part(key, updated); ok {
+			out[mid] = append(out[mid], cp.d)
+			continue
+		}
+		d := partV2(decodeData(data))
+		s.rows.putPart(key, updated, part{mid: mid, d: d})
+		out[mid] = append(out[mid], d)
 	}
 	return out, rows.Err()
 }

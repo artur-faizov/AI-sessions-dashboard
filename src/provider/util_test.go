@@ -134,3 +134,34 @@ func TestWantBeats(t *testing.T) {
 		t.Fatal("WantBeats: updated after beatsFrom or active")
 	}
 }
+
+func TestFileReplacedTellsAppendFromInPlaceRewrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	write := func(flag int, s string) os.FileInfo {
+		t.Helper()
+		fh, err := os.OpenFile(path, flag|os.O_WRONLY|os.O_CREATE, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fh.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+		fh.Close()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	prev := write(os.O_TRUNC, "{\"title\":\"OLD\"}\n")
+	off := prev.Size()
+	mark := ReadMark(path, off)
+	cur := write(os.O_APPEND, "{\"more\":1}\n")
+	if FileReplaced(path, prev, cur, off, mark) {
+		t.Fatal("an append must not count as a rewrite")
+	}
+	cur = write(os.O_TRUNC, "{\"title\":\"NEW AND LONGER\"}\n{\"more\":1}\n")
+	if !FileReplaced(path, prev, cur, off, mark) {
+		t.Fatal("an in-place rewrite that grew the file must count as a rewrite")
+	}
+}

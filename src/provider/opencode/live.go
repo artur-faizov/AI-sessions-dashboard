@@ -1,8 +1,6 @@
 package opencode
 
 import (
-	"database/sql"
-
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
@@ -20,57 +18,37 @@ var fastTools = map[string]bool{
 	"read": true, "glob": true, "grep": true, "list": true, "todowrite": true, "todoread": true,
 }
 
-// sessionState derives the live state of an active session from its newest
-// message: a user message or an assistant step that ended in tool calls is
-// busy, a finished assistant turn is idle, and an unfinished one is busy
-// unless one of its running tools waits for the human. children are the
-// start times of the opencode process children in the session's dir (nil
-// when unknown).
-func sessionState(pool *sql.DB, sid string, nowMS int64, children []int64) (string, error) {
-	st, err := openStore(pool)
-	if err != nil {
-		return "", err
-	}
-	return storeState(st, sid, nowMS, children)
-}
-
-func storeState(st *store, sid string, nowMS int64, children []int64) (string, error) {
-	msgs, err := st.messages(sid, 0)
-	if err != nil {
-		return "", err
-	}
-	// the newest message; v2 bookkeeping messages (model switches, ...) do
-	// not count, but v2's idle one ends the turn
-	var last *msg
+// lastLiveMsg returns the newest message that counts for the live state: a
+// user message, an assistant one or v2's idle one; v2 bookkeeping messages
+// (model switches, ...) do not count.
+func lastLiveMsg(msgs []msg) *msg {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if r := msgs[i].role(); msgs[i].d == nil || r == "user" || r == "assistant" || r == "idle" {
-			last = &msgs[i]
-			break
+			return &msgs[i]
 		}
 	}
-	if last == nil {
-		return "", nil
-	}
-	d := last.d
+	return nil
+}
+
+// deriveState derives the live state from the newest message's data and, for
+// an unfinished assistant turn, its parts. children are the start times of
+// the opencode process children in the session's dir (nil when unknown).
+func deriveState(d map[string]any, pds []map[string]any, nowMS int64, children []int64) string {
 	if d == nil {
-		return "", nil
+		return ""
 	}
 	switch d["role"] {
 	case "idle":
-		return provider.StateIdle, nil
+		return provider.StateIdle
 	case "assistant":
 	default:
-		return provider.StateBusy, nil
+		return provider.StateBusy
 	}
 	if num(sub(d, "time")["completed"]) > 0 {
 		if d["finish"] == "tool-calls" && d["error"] == nil {
-			return provider.StateBusy, nil
+			return provider.StateBusy
 		}
-		return provider.StateIdle, nil
-	}
-	pds, err := st.partsOf(last.id)
-	if err != nil {
-		return "", err
+		return provider.StateIdle
 	}
 	state := provider.StateBusy
 	for _, pd := range pds {
@@ -83,13 +61,13 @@ func storeState(st *store, sid string, nowMS int64, children []int64) (string, e
 		}
 		tool, _ := pd["tool"].(string)
 		if provider.IsAskTool(tool) {
-			return provider.StateAsk, nil
+			return provider.StateAsk
 		}
 		if toolAwaitsPermission(tool, num(sub(st, "time")["start"]), nowMS, children) {
 			state = provider.StatePerm
 		}
 	}
-	return state, nil
+	return state
 }
 
 // toolAwaitsPermission guesses whether a running tool started at startMS is

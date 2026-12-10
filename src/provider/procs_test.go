@@ -27,6 +27,29 @@ func TestOpenDirsUnknownNameIsNil(t *testing.T) {
 	}
 }
 
+// TestProcCacheReusesScanWithinTTL checks that several lookups close together
+// share one /proc scan instead of re-reading it each time.
+func TestProcCacheReusesScanWithinTTL(t *testing.T) {
+	procMu.Lock()
+	procCache = nil
+	procMu.Unlock()
+	calls := 0
+	orig := procScan
+	procScan = func() *procSnap { calls++; return orig() }
+	defer func() {
+		procScan = orig
+		procMu.Lock()
+		procCache = nil
+		procMu.Unlock()
+	}()
+	OpenDirs("claude")
+	OpenDirs("opencode")
+	ChildStarts("opencode")
+	if calls != 1 {
+		t.Fatalf("scans = %d, want 1 within the TTL", calls)
+	}
+}
+
 func TestDropClosedKeepsNewestPerProcess(t *testing.T) {
 	kid := &SessionNode{ID: "kid", Dir: "/a", Active: true}
 	old := &SessionNode{ID: "old", Dir: "/a", Active: true, Updated: 1, Children: []*SessionNode{kid}}

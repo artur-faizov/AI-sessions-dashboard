@@ -228,6 +228,51 @@ func TestV2StateBusyOnRunningShell(t *testing.T) {
 	}
 }
 
+// opencode 1.18 keeps writing the v1 tables into a database that already
+// holds v2 rows from a 2.x preview; sessions of both layouts must be read.
+func TestMixedV1V2Layouts(t *testing.T) {
+	path := tempDBPath(t)
+	pool, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	f := &v2fix{t: t, pool: pool}
+	f.exec(schemaV2)
+	f.exec(schema)
+	f.session("s1", "", 1000, 9000)
+	f.msg("u1", "s1", "user", 1000, `{"time":{"created":1000},"text":"old prompt"}`)
+	f.msg("a1", "s1", "assistant", 1100, `{"time":{"created":1100,"completed":1500},"model":{"id":"m1","providerID":"gis"},"content":[{"type":"text","text":"Done."}],"finish":"stop","tokens":{"input":800,"output":10,"reasoning":5,"cache":{"read":200,"write":0}}}`)
+
+	now := nowMS()
+	seedSession(t, pool, "n1", now, nil, "/d", nil, 0)
+	seedMsg(t, pool, "nu1", "n1", now-2000, "user", false)
+	seedMsg(t, pool, "na1", "n1", now-1000, "assistant", true)
+
+	p := activateDB(t, path)
+	nodes := flatten(mustTree(t, p))
+	if nodes["s1"] == nil || nodes["n1"] == nil {
+		t.Fatalf("sessions of both layouts must show: %s", jdump(keys(nodes)))
+	}
+	if nodes["s1"].MaxCtx != 1000 || nodes["n1"].MaxCtx != 10 {
+		t.Fatalf("maxctx v2 %d, v1 %d", nodes["s1"].MaxCtx, nodes["n1"].MaxCtx)
+	}
+	for sid, mid := range map[string]string{"s1": "a1", "n1": "na1"} {
+		calls, err := p.SessionCalls(sid)
+		if err != nil || len(calls) != 1 || calls[0].Mid != mid {
+			t.Fatalf("calls of %s = %s, %v", sid, jdump(calls), err)
+		}
+		tr, err := p.CallTrigger(mid)
+		if err != nil || tr == nil || tr.Case != "user" {
+			t.Fatalf("trigger of %s = %s, %v", mid, jdump(tr), err)
+		}
+	}
+	texts, err := p.SessionPrompt("s1")
+	if err != nil || len(texts) != 1 || texts[0] != "old prompt" {
+		t.Fatalf("v2 prompt = %q, %v", texts, err)
+	}
+}
+
 func TestV2Context(t *testing.T) {
 	p, _ := v2Fixture(t)
 	cx, err := p.CallContext("a1")

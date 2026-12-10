@@ -29,7 +29,8 @@ The dashboard auto-detects the DB — in priority order: `--db` flag → `DB_PAT
 
 Both database layouts are read: opencode 1.x (`session`, `message`, `part` tables)
 and opencode 2.x (`session_v2`, `session_message`, `session_part`). If a database
-has both, the 2.x tables are used once they hold a session.
+has both (e.g. opencode 1.x run again on a database a 2.x version already used),
+the sessions of both are shown; a session present in both is read from the 2.x tables.
 
 If it can't be found, the dashboard **still opens** (sessions of the other providers
 still show) and its row under Settings (gear icon) → *data sources* says "not found":
