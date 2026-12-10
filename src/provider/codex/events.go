@@ -82,48 +82,52 @@ func timestamp(v json.RawMessage) int64 {
 	_ = json.Unmarshal(v, &n)
 	return n
 }
+
+// payload is the union of the fields the parsed record types carry.
+type payload struct {
+	Type        string          `json:"type"`
+	ID          string          `json:"id"`
+	Parent      string          `json:"parent_thread_id"`
+	Cwd         string          `json:"cwd"`
+	Model       string          `json:"model"`
+	AgentRole   string          `json:"agent_role"`
+	Nick        string          `json:"agent_nickname"`
+	AgentPath   string          `json:"agent_path"`
+	Timestamp   json.RawMessage `json:"timestamp"`
+	Source      json.RawMessage `json:"source"`
+	ResponseID  string          `json:"response_id"`
+	ThreadID    string          `json:"thread_id"`
+	Usage       *usage          `json:"usage"`
+	ThreadUsage *usage          `json:"thread_token_usage"`
+	Info        *struct {
+		Total *usage `json:"total_token_usage"`
+		Last  *usage `json:"last_token_usage"`
+	} `json:"info"`
+	Role    string `json:"role"`
+	Content []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+	Message     string          `json:"message"`
+	CallID      string          `json:"call_id"`
+	Name        string          `json:"name"`
+	Namespace   string          `json:"namespace"`
+	Arguments   json.RawMessage `json:"arguments"`
+	Input       json.RawMessage `json:"input"`
+	Output      json.RawMessage `json:"output"`
+	Started     int64           `json:"started_at"`
+	Completed   int64           `json:"completed_at"`
+	Item        json.RawMessage `json:"item"`
+	StartedMS   int64           `json:"started_at_ms"`
+	CompletedMS int64           `json:"completed_at_ms"`
+}
+
 func (s *session) parse(line []byte, offset int64) {
 	var r rawRecord
 	if json.Unmarshal(line, &r) != nil {
 		return
 	}
-	var p struct {
-		Type        string          `json:"type"`
-		ID          string          `json:"id"`
-		Parent      string          `json:"parent_thread_id"`
-		Cwd         string          `json:"cwd"`
-		Model       string          `json:"model"`
-		AgentRole   string          `json:"agent_role"`
-		Nick        string          `json:"agent_nickname"`
-		AgentPath   string          `json:"agent_path"`
-		Timestamp   json.RawMessage `json:"timestamp"`
-		Source      json.RawMessage `json:"source"`
-		ResponseID  string          `json:"response_id"`
-		ThreadID    string          `json:"thread_id"`
-		Usage       *usage          `json:"usage"`
-		ThreadUsage *usage          `json:"thread_token_usage"`
-		Info        *struct {
-			Total *usage `json:"total_token_usage"`
-			Last  *usage `json:"last_token_usage"`
-		} `json:"info"`
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		Message     string          `json:"message"`
-		CallID      string          `json:"call_id"`
-		Name        string          `json:"name"`
-		Namespace   string          `json:"namespace"`
-		Arguments   json.RawMessage `json:"arguments"`
-		Input       json.RawMessage `json:"input"`
-		Output      json.RawMessage `json:"output"`
-		Started     int64           `json:"started_at"`
-		Completed   int64           `json:"completed_at"`
-		Item        json.RawMessage `json:"item"`
-		StartedMS   int64           `json:"started_at_ms"`
-		CompletedMS int64           `json:"completed_at_ms"`
-	}
+	var p payload
 	if json.Unmarshal(r.Payload, &p) != nil {
 		return
 	}
@@ -131,34 +135,7 @@ func (s *session) parse(line []byte, offset int64) {
 	provider.TouchMS(t, &s.first, &s.last)
 	switch r.Type {
 	case "session_meta":
-		if p.ID != "" {
-			s.id = p.ID
-		}
-		s.parent = p.Parent
-		s.dir = p.Cwd
-		if st := timestamp(p.Timestamp); st > 0 {
-			s.first = st
-		}
-		s.agent = agentName(p.AgentRole, p.Nick, p.AgentPath)
-		var source struct {
-			Sub struct {
-				Spawn struct {
-					Parent string `json:"parent_thread_id"`
-					Role   string `json:"agent_role"`
-					Nick   string `json:"agent_nickname"`
-					Path   string `json:"agent_path"`
-				} `json:"thread_spawn"`
-			} `json:"subagent"`
-		}
-		if json.Unmarshal(p.Source, &source) == nil {
-			sp := source.Sub.Spawn
-			if s.parent == "" {
-				s.parent = sp.Parent
-			}
-			if s.agent == "" {
-				s.agent = agentName(sp.Role, sp.Nick, sp.Path)
-			}
-		}
+		s.sessionMeta(&p)
 	case "turn_context":
 		if p.Model != "" {
 			s.model = p.Model
@@ -167,94 +144,154 @@ func (s *session) parse(line []byte, offset int64) {
 			s.dir = p.Cwd
 		}
 	case "token_usage_record":
-		// Forked transcripts may contain the parent's inherited history.
-		if s.id != "" && p.ThreadID != "" && p.ThreadID != s.id {
-			if p.ThreadUsage != nil {
-				s.foreignCompatibility[*p.ThreadUsage]++
-			}
-			return
-		}
-		if s.id == "" {
-			s.id = p.ThreadID
-		}
-		if p.Usage == nil {
-			return
-		}
-		s.rich(p.ResponseID, *p.Usage, p.ThreadUsage, t, offset)
+		s.tokenUsageRecord(&p, t, offset)
 	case "response_item":
-		switch p.Type {
-		case "message":
-			texts := []string{}
-			image := false
-			for _, c := range p.Content {
-				if c.Type == "input_text" || c.Type == "output_text" {
-					// Codex may prepend context/instruction blocks to the real
-					// prompt in the same message. Filter each block before joining
-					// so a wrapper cannot hide the user's following text.
-					if p.Role == "user" && !realPrompt(c.Text) {
-						continue
-					}
-					texts = append(texts, c.Text)
-				}
-				if c.Type == "input_image" {
-					image = true
-				}
-			}
-			s.message(p.Role, strings.Join(texts, "\n"), image, "response", t)
-		case "function_call", "custom_tool_call":
-			s.beginResponse()
-			name := p.Name
-			if p.Namespace != "" {
-				name = p.Namespace + "." + name
-			}
-			in := p.Arguments
-			if len(in) == 0 {
-				in = p.Input
-			}
-			if p.CallID != "" && s.tools[p.CallID] == nil {
-				s.tools[p.CallID] = &tool{name: name, input: decodeValue(in), start: t}
-				s.toolOrder = append(s.toolOrder, p.CallID)
-				s.responseTools = append(s.responseTools, p.CallID)
-			}
-		case "function_call_output", "custom_tool_call_output":
-			s.toolOutput(p.CallID, decodeValue(p.Output), t)
-		}
+		s.responseItem(&p, t)
 	case "event_msg":
-		switch p.Type {
-		case "token_count":
-			if p.Info != nil && p.Info.Total != nil {
-				s.legacy(*p.Info.Total, p.Info.Last, t, offset)
-			}
-		case "user_message":
-			s.message("user", p.Message, false, "event", t)
-		case "agent_message":
-			s.message("assistant", p.Message, false, "event", t)
-		case "task_started":
-			s.busy = true
-		case "task_complete", "turn_aborted":
-			s.busy = false
-			if p.Completed > 0 {
-				s.last = max(s.last, p.Completed)
-			}
-		case "item_completed":
-			var item struct {
-				ID     string `json:"id"`
-				CallID string `json:"call_id"`
-			}
-			_ = json.Unmarshal(p.Item, &item)
-			id := item.CallID
-			if id == "" {
-				id = item.ID
-			}
-			if tool := s.tools[id]; tool != nil {
-				if p.StartedMS > 0 {
-					tool.start = p.StartedMS
-				}
-				if p.CompletedMS > 0 {
-					tool.end = p.CompletedMS
-				}
-			}
+		s.eventMsg(&p, t, offset)
+	}
+}
+
+func (s *session) sessionMeta(p *payload) {
+	if p.ID != "" {
+		s.id = p.ID
+	}
+	s.parent = p.Parent
+	s.dir = p.Cwd
+	if st := timestamp(p.Timestamp); st > 0 {
+		s.first = st
+	}
+	s.agent = agentName(p.AgentRole, p.Nick, p.AgentPath)
+	var source struct {
+		Sub struct {
+			Spawn struct {
+				Parent string `json:"parent_thread_id"`
+				Role   string `json:"agent_role"`
+				Nick   string `json:"agent_nickname"`
+				Path   string `json:"agent_path"`
+			} `json:"thread_spawn"`
+		} `json:"subagent"`
+	}
+	if json.Unmarshal(p.Source, &source) != nil {
+		return
+	}
+	sp := source.Sub.Spawn
+	if s.parent == "" {
+		s.parent = sp.Parent
+	}
+	if s.agent == "" {
+		s.agent = agentName(sp.Role, sp.Nick, sp.Path)
+	}
+}
+
+func (s *session) tokenUsageRecord(p *payload, t, offset int64) {
+	// Forked transcripts may contain the parent's inherited history.
+	if s.id != "" && p.ThreadID != "" && p.ThreadID != s.id {
+		if p.ThreadUsage != nil {
+			s.foreignCompatibility[*p.ThreadUsage]++
 		}
+		return
+	}
+	if s.id == "" {
+		s.id = p.ThreadID
+	}
+	if p.Usage != nil {
+		s.rich(p.ResponseID, *p.Usage, p.ThreadUsage, t, offset)
+	}
+}
+
+func (s *session) responseItem(p *payload, t int64) {
+	switch p.Type {
+	case "message":
+		text, image := messageContent(p)
+		s.message(p.Role, text, image, "response", t)
+	case "function_call", "custom_tool_call":
+		s.toolCall(p, t)
+	case "function_call_output", "custom_tool_call_output":
+		s.toolOutput(p.CallID, decodeValue(p.Output), t)
+	}
+}
+
+// messageContent joins a message's text blocks and tells whether it has an
+// image.
+func messageContent(p *payload) (string, bool) {
+	texts := []string{}
+	image := false
+	for _, c := range p.Content {
+		switch c.Type {
+		case "input_text", "output_text":
+			// Codex may prepend context/instruction blocks to the real
+			// prompt in the same message. Filter each block before joining
+			// so a wrapper cannot hide the user's following text.
+			if p.Role != "user" || realPrompt(c.Text) {
+				texts = append(texts, c.Text)
+			}
+		case "input_image":
+			image = true
+		}
+	}
+	return strings.Join(texts, "\n"), image
+}
+
+func (s *session) toolCall(p *payload, t int64) {
+	s.beginResponse()
+	name := p.Name
+	if p.Namespace != "" {
+		name = p.Namespace + "." + name
+	}
+	in := p.Arguments
+	if len(in) == 0 {
+		in = p.Input
+	}
+	if p.CallID != "" && s.tools[p.CallID] == nil {
+		s.tools[p.CallID] = &tool{name: name, input: decodeValue(in), start: t}
+		s.toolOrder = append(s.toolOrder, p.CallID)
+		s.responseTools = append(s.responseTools, p.CallID)
+	}
+}
+
+func (s *session) eventMsg(p *payload, t, offset int64) {
+	switch p.Type {
+	case "token_count":
+		if p.Info != nil && p.Info.Total != nil {
+			s.legacy(*p.Info.Total, p.Info.Last, t, offset)
+		}
+	case "user_message":
+		s.message("user", p.Message, false, "event", t)
+	case "agent_message":
+		s.message("assistant", p.Message, false, "event", t)
+	case "task_started":
+		s.busy = true
+	case "task_complete", "turn_aborted":
+		s.busy = false
+		if p.Completed > 0 {
+			s.last = max(s.last, p.Completed)
+		}
+	case "item_completed":
+		s.itemCompleted(p)
+	}
+}
+
+// itemCompleted applies a tool's exact start and end times.
+func (s *session) itemCompleted(p *payload) {
+	var item struct {
+		ID     string `json:"id"`
+		CallID string `json:"call_id"`
+	}
+	_ = json.Unmarshal(p.Item, &item)
+	id := item.CallID
+	if id == "" {
+		id = item.ID
+	}
+	tool := s.tools[id]
+	if tool == nil {
+		return
+	}
+	if p.StartedMS > 0 {
+		tool.start = p.StartedMS
+	}
+	if p.CompletedMS > 0 {
+		tool.end = p.CompletedMS
 	}
 }
 func decodeValue(raw json.RawMessage) any {
