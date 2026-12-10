@@ -230,7 +230,6 @@ func newClaudeParser(path string) *claudeParser {
 
 // apply parses one transcript line; malformed lines are skipped.
 func (p *claudeParser) apply(line string) {
-	f, seen, seenReq := p.f, p.seen, p.seenReq
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return
@@ -242,21 +241,23 @@ func (p *claudeParser) apply(line string) {
 	switch raw.Type {
 	case "ai-title":
 		if raw.AITitle != "" {
-			f.title = raw.AITitle
+			p.f.title = raw.AITitle
 		}
-		return
 	case "continued-in":
-		f.continuedIn = raw.ContinuedIn
-		return
+		p.f.continuedIn = raw.ContinuedIn
 	case "api-request":
 		if ts := claudeParseMS(raw.Timestamp); ts > 0 {
-			f.apiReqs = append(f.apiReqs, ts)
+			p.f.apiReqs = append(p.f.apiReqs, ts)
 		}
-		return
 	case "user", "assistant":
-	default:
-		return // noise / unknown types
+		p.applyMessage(&raw)
 	}
+	// other types are noise
+}
+
+// applyMessage records a user or assistant line as a message.
+func (p *claudeParser) applyMessage(raw *claudeRawLine) {
+	f := p.f
 	if raw.Message == nil {
 		return
 	}
@@ -268,39 +269,8 @@ func (p *claudeParser) apply(line string) {
 	if raw.ForkedFrom != nil {
 		m.forkSrc = raw.ForkedFrom.SessionID
 	}
-	dupReq := false
-	if raw.Type == "assistant" {
-		if raw.UUID != "" {
-			if seen[raw.UUID] {
-				return // retry duplicate: keep first
-			}
-			seen[raw.UUID] = true
-		}
-		// One API request is written as multiple assistant lines (one per
-		// content block), each repeating the usage block. Count usage once
-		// per request, on its first line, to avoid overcounting. Early lines
-		// may carry a partial streaming output count (e.g. 8 instead of 3020),
-		// so keep the max of each field seen across the request's lines.
-		if raw.RequestID != "" {
-			if first := seenReq[raw.RequestID]; first != nil {
-				dupReq = true
-				if ts > first.endMS {
-					first.endMS = ts
-				}
-				if u := raw.Message.Usage; u != nil {
-					first.usage = first.usage.max(u.usage())
-					first.hasUsage = first.usage.nonzero() && first.model != "<synthetic>"
-				}
-			} else {
-				seenReq[raw.RequestID] = m
-				m.endMS = ts
-			}
-		}
-		m.model = raw.Message.Model
-		if u := raw.Message.Usage; u != nil && !dupReq {
-			m.usage = u.usage()
-			m.hasUsage = m.usage.nonzero() && m.model != "<synthetic>"
-		}
+	if raw.Type == "assistant" && !p.applyAssistant(raw, m) {
+		return
 	}
 	m.meta = raw.Type == "user" && raw.IsMeta
 	if raw.Cwd != "" && f.cwd == "" {
@@ -312,48 +282,96 @@ func (p *claudeParser) apply(line string) {
 	if ts > f.lastMS {
 		f.lastMS = ts
 	}
-	// content: plain string or block array
-	var blocks []claudeRawBlock
-	if len(raw.Message.Content) > 0 {
-		var s string
-		if json.Unmarshal(raw.Message.Content, &s) == nil {
-			if raw.Type == "user" && !raw.IsMeta {
-				m.human = claudeHumanText(s)
-			}
-			if m.human == "" {
-				m.texts = []string{s}
-			}
-		} else if json.Unmarshal(raw.Message.Content, &blocks) == nil {
-			for _, b := range blocks {
-				switch b.Type {
-				case "text":
-					m.texts = append(m.texts, b.Text)
-					if raw.Type == "user" && claudeHumanText(b.Text) != "" {
-						m.txtBlk = true
-					}
-				case "image":
-					if raw.Type == "user" {
-						m.imgBlk = true
-					}
-				case "tool_use":
-					m.toolUses = append(m.toolUses, claudeToolUse{id: b.ID, name: b.Name, input: b.Input})
-					if b.ID != "" && b.Name != "" {
-						f.toolNames[b.ID] = b.Name
-					}
-					if b.ID != "" {
-						f.toolInputs[b.ID] = b.Input
-					}
-				case "tool_result":
-					m.toolResults = append(m.toolResults, claudeToolResult{
-						id:      b.ToolUseID,
-						content: claudeBlockContentString(b.Content),
-						isErr:   b.IsError,
-					})
-				}
-			}
-		}
-	}
+	p.applyContent(raw, m)
 	f.messages = append(f.messages, m)
+}
+
+// applyAssistant fills m's model and usage. It returns false when the line
+// is a retry of a message already seen, which is dropped.
+func (p *claudeParser) applyAssistant(raw *claudeRawLine, m *claudeMsg) bool {
+	if raw.UUID != "" {
+		if p.seen[raw.UUID] {
+			return false // retry duplicate: keep first
+		}
+		p.seen[raw.UUID] = true
+	}
+	m.model = raw.Message.Model
+	// One API request is written as multiple assistant lines (one per
+	// content block), each repeating the usage block. Count usage once
+	// per request, on its first line, to avoid overcounting. Early lines
+	// may carry a partial streaming output count (e.g. 8 instead of 3020),
+	// so keep the max of each field seen across the request's lines.
+	if raw.RequestID != "" {
+		if first := p.seenReq[raw.RequestID]; first != nil {
+			first.endMS = max(first.endMS, m.timeMS)
+			if u := raw.Message.Usage; u != nil {
+				first.usage = first.usage.max(u.usage())
+				first.hasUsage = first.usage.nonzero() && first.model != "<synthetic>"
+			}
+			return true
+		}
+		p.seenReq[raw.RequestID] = m
+		m.endMS = m.timeMS
+	}
+	if u := raw.Message.Usage; u != nil {
+		m.usage = u.usage()
+		m.hasUsage = m.usage.nonzero() && m.model != "<synthetic>"
+	}
+	return true
+}
+
+// applyContent reads a message's content: a plain string or a block array.
+func (p *claudeParser) applyContent(raw *claudeRawLine, m *claudeMsg) {
+	content := raw.Message.Content
+	if len(content) == 0 {
+		return
+	}
+	var s string
+	if json.Unmarshal(content, &s) == nil {
+		if raw.Type == "user" && !raw.IsMeta {
+			m.human = claudeHumanText(s)
+		}
+		if m.human == "" {
+			m.texts = []string{s}
+		}
+		return
+	}
+	var blocks []claudeRawBlock
+	if json.Unmarshal(content, &blocks) != nil {
+		return
+	}
+	for _, b := range blocks {
+		p.applyBlock(raw.Type == "user", b, m)
+	}
+}
+
+// applyBlock adds one content block to m and indexes its tool calls by id.
+func (p *claudeParser) applyBlock(user bool, b claudeRawBlock, m *claudeMsg) {
+	switch b.Type {
+	case "text":
+		m.texts = append(m.texts, b.Text)
+		if user && claudeHumanText(b.Text) != "" {
+			m.txtBlk = true
+		}
+	case "image":
+		if user {
+			m.imgBlk = true
+		}
+	case "tool_use":
+		m.toolUses = append(m.toolUses, claudeToolUse{id: b.ID, name: b.Name, input: b.Input})
+		if b.ID != "" && b.Name != "" {
+			p.f.toolNames[b.ID] = b.Name
+		}
+		if b.ID != "" {
+			p.f.toolInputs[b.ID] = b.Input
+		}
+	case "tool_result":
+		m.toolResults = append(m.toolResults, claudeToolResult{
+			id:      b.ToolUseID,
+			content: claudeBlockContentString(b.Content),
+			isErr:   b.IsError,
+		})
+	}
 }
 
 // --- index over the projects dir ---
