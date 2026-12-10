@@ -220,151 +220,199 @@ func (s *session) apply(line []byte, pending map[string]*rawToolStart) {
 	provider.TouchMS(ts, &s.firstMS, &s.lastMS)
 	switch ev.Type {
 	case "session.start":
-		var d rawSessionStart
-		if json.Unmarshal(ev.Data, &d) == nil {
-			if s.startCwd == "" {
-				s.startCwd = d.Context.Cwd
-			}
-			if s.startModel == "" {
-				s.startModel = d.SelectedModel
-			}
-			if s.startMS == 0 {
-				s.startMS = parseMS(d.StartTime)
-			}
-		}
+		s.onSessionStart(&ev)
 	case "user.message":
-		var d rawUserMessage
-		if json.Unmarshal(ev.Data, &d) != nil {
-			return
-		}
-		st := s.stream(ev.AgentID)
-		st.touch(ts)
-		st.items = append(st.items, &item{
-			kind: kindUser, timeMS: ts, text: d.Content,
-			human: d.Source == "" && strings.TrimSpace(d.Content) != "",
-		})
+		s.onUserMessage(&ev, ts)
 	case "assistant.message":
-		var d rawAssistantMessage
-		if json.Unmarshal(ev.Data, &d) != nil {
-			return
-		}
-		st := s.stream(ev.AgentID)
-		st.touch(ts)
-		mid := d.MessageID
-		if mid == "" {
-			mid = ev.ID
-		}
-		st.items = append(st.items, &item{
-			kind: kindAssistant, timeMS: ts, mid: mid, apiCallID: d.APICallID, model: d.Model, outTokens: d.OutputTokens,
-			text: d.Content,
-		})
-		st.assistantCount++
-		if d.Model != "" {
-			st.lastModel = d.Model
-		}
-		ref := midRef{agent: ev.AgentID, index: len(st.items) - 1}
-		if mid != "" {
-			s.mids[mid] = ref
-		}
-		if d.APICallID != "" {
-			if _, dup := s.apiIDs[d.APICallID]; !dup {
-				s.apiIDs[d.APICallID] = ref
-			}
-		}
-		for _, tr := range d.ToolRequests {
-			if tr.ToolCallID == "" {
-				continue
-			}
-			t := &taskRequest{owner: ev.AgentID}
-			var args struct {
-				Description string `json:"description"`
-				Prompt      string `json:"prompt"`
-			}
-			if json.Unmarshal(tr.Arguments, &args) == nil {
-				t.description, t.prompt = args.Description, args.Prompt
-			}
-			s.tasks[tr.ToolCallID] = t
-		}
+		s.onAssistantMessage(&ev, ts)
 	case "tool.execution_start":
-		var d rawToolStart
-		if json.Unmarshal(ev.Data, &d) == nil && d.ToolCallID != "" {
-			pending[d.ToolCallID] = &d
-			if _, ok := s.tasks[d.ToolCallID]; !ok {
-				s.tasks[d.ToolCallID] = &taskRequest{owner: ev.AgentID}
-			}
-		}
-		s.stream(ev.AgentID).touch(ts)
+		s.onToolStart(&ev, ts, pending)
 	case "tool.execution_complete":
-		var d rawToolComplete
-		if json.Unmarshal(ev.Data, &d) != nil {
-			return
-		}
-		it := &item{kind: kindTool, timeMS: ts, status: "completed"}
-		if start := pending[d.ToolCallID]; start != nil {
-			it.toolName, it.toolIn = start.ToolName, start.Arguments
-			delete(pending, d.ToolCallID)
-		}
-		if d.Success != nil && !*d.Success {
-			it.status = "error"
-		}
-		if d.Result != nil {
-			it.toolOut = d.Result.Content
-		}
-		if it.toolOut == nil && d.Error != nil {
-			if m, ok := d.Error.(map[string]any); ok && m["message"] != nil {
-				it.toolOut = m["message"]
-			} else {
-				it.toolOut = d.Error
-			}
-		}
-		st := s.stream(ev.AgentID)
-		st.touch(ts)
-		st.items = append(st.items, it)
+		s.onToolComplete(&ev, ts, pending)
 	case "subagent.started":
-		var d rawSubagent
-		if json.Unmarshal(ev.Data, &d) != nil || d.ToolCallID == "" {
-			return
-		}
-		sa := s.subagents[d.ToolCallID]
-		if sa == nil {
-			sa = &subagent{id: d.ToolCallID}
-			s.subagents[d.ToolCallID] = sa
-			s.order = append(s.order, d.ToolCallID)
-		}
-		sa.name, sa.displayName, sa.model, sa.startMS = d.AgentName, d.AgentDisplayName, d.Model, ts
-		s.stream(d.ToolCallID).touch(ts)
+		s.onSubagentStarted(&ev, ts)
 	case "subagent.completed":
-		var d rawSubagent
-		if json.Unmarshal(ev.Data, &d) != nil || d.ToolCallID == "" {
-			return
-		}
-		sa := s.subagents[d.ToolCallID]
-		if sa == nil {
-			sa = &subagent{id: d.ToolCallID, name: d.AgentName, displayName: d.AgentDisplayName, model: d.Model}
-			s.subagents[d.ToolCallID] = sa
-			s.order = append(s.order, d.ToolCallID)
-		}
-		sa.completed, sa.endMS, sa.durationMS = true, ts, d.DurationMS
-		s.stream(d.ToolCallID).touch(ts)
+		s.onSubagentCompleted(&ev, ts)
 	case "session.shutdown":
-		var d rawShutdown
-		if json.Unmarshal(ev.Data, &d) != nil {
-			return
-		}
-		var u shutdownUsage
-		for _, m := range d.ModelMetrics {
-			// Fresh input comes only from tokenDetails.input: usage.inputTokens
-			// includes cache read/write and is never used.
-			if m.TokenDetails.Input != nil {
-				u.in += m.TokenDetails.Input.TokenCount
-			}
-			u.out += m.Usage.OutputTokens
-			u.cr += m.Usage.CacheReadTokens
-			u.cw += m.Usage.CacheWriteTokens
-			u.reason += m.Usage.ReasoningTokens
-		}
-		s.shutdowns = append(s.shutdowns, u)
+		s.onShutdown(&ev)
 	}
+}
+
+func (s *session) onSessionStart(ev *rawEvent) {
+	var d rawSessionStart
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	if s.startCwd == "" {
+		s.startCwd = d.Context.Cwd
+	}
+	if s.startModel == "" {
+		s.startModel = d.SelectedModel
+	}
+	if s.startMS == 0 {
+		s.startMS = parseMS(d.StartTime)
+	}
+}
+
+func (s *session) onUserMessage(ev *rawEvent, ts int64) {
+	var d rawUserMessage
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	st := s.stream(ev.AgentID)
+	st.touch(ts)
+	st.items = append(st.items, &item{
+		kind: kindUser, timeMS: ts, text: d.Content,
+		human: d.Source == "" && strings.TrimSpace(d.Content) != "",
+	})
+}
+
+func (s *session) onAssistantMessage(ev *rawEvent, ts int64) {
+	var d rawAssistantMessage
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	st := s.stream(ev.AgentID)
+	st.touch(ts)
+	mid := d.MessageID
+	if mid == "" {
+		mid = ev.ID
+	}
+	st.items = append(st.items, &item{
+		kind: kindAssistant, timeMS: ts, mid: mid, apiCallID: d.APICallID, model: d.Model, outTokens: d.OutputTokens,
+		text: d.Content,
+	})
+	st.assistantCount++
+	if d.Model != "" {
+		st.lastModel = d.Model
+	}
+	ref := midRef{agent: ev.AgentID, index: len(st.items) - 1}
+	if mid != "" {
+		s.mids[mid] = ref
+	}
+	if d.APICallID != "" {
+		if _, dup := s.apiIDs[d.APICallID]; !dup {
+			s.apiIDs[d.APICallID] = ref
+		}
+	}
+	s.recordTasks(ev.AgentID, d.ToolRequests)
+}
+
+// recordTasks remembers which agent requested each tool call, with the task
+// description and prompt when the call starts a subagent.
+func (s *session) recordTasks(owner string, reqs []rawToolRequest) {
+	for _, tr := range reqs {
+		if tr.ToolCallID == "" {
+			continue
+		}
+		t := &taskRequest{owner: owner}
+		var args struct {
+			Description string `json:"description"`
+			Prompt      string `json:"prompt"`
+		}
+		if json.Unmarshal(tr.Arguments, &args) == nil {
+			t.description, t.prompt = args.Description, args.Prompt
+		}
+		s.tasks[tr.ToolCallID] = t
+	}
+}
+
+func (s *session) onToolStart(ev *rawEvent, ts int64, pending map[string]*rawToolStart) {
+	var d rawToolStart
+	if json.Unmarshal(ev.Data, &d) == nil && d.ToolCallID != "" {
+		pending[d.ToolCallID] = &d
+		if _, ok := s.tasks[d.ToolCallID]; !ok {
+			s.tasks[d.ToolCallID] = &taskRequest{owner: ev.AgentID}
+		}
+	}
+	s.stream(ev.AgentID).touch(ts)
+}
+
+func (s *session) onToolComplete(ev *rawEvent, ts int64, pending map[string]*rawToolStart) {
+	var d rawToolComplete
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	it := &item{kind: kindTool, timeMS: ts, status: "completed", toolOut: d.output()}
+	if start := pending[d.ToolCallID]; start != nil {
+		it.toolName, it.toolIn = start.ToolName, start.Arguments
+		delete(pending, d.ToolCallID)
+	}
+	if d.Success != nil && !*d.Success {
+		it.status = "error"
+	}
+	st := s.stream(ev.AgentID)
+	st.touch(ts)
+	st.items = append(st.items, it)
+}
+
+// output is the tool's result, or else its error message (or the whole error
+// when it has no message).
+func (d *rawToolComplete) output() any {
+	if d.Result != nil && d.Result.Content != nil {
+		return d.Result.Content
+	}
+	if d.Error == nil {
+		return nil
+	}
+	if m, ok := d.Error.(map[string]any); ok && m["message"] != nil {
+		return m["message"]
+	}
+	return d.Error
+}
+
+// subagentByID returns the subagent with the given id, adding it when new.
+func (s *session) subagentByID(id string) (sa *subagent, added bool) {
+	if sa = s.subagents[id]; sa != nil {
+		return sa, false
+	}
+	sa = &subagent{id: id}
+	s.subagents[id] = sa
+	s.order = append(s.order, id)
+	return sa, true
+}
+
+func (s *session) onSubagentStarted(ev *rawEvent, ts int64) {
+	var d rawSubagent
+	if json.Unmarshal(ev.Data, &d) != nil || d.ToolCallID == "" {
+		return
+	}
+	sa, _ := s.subagentByID(d.ToolCallID)
+	sa.name, sa.displayName, sa.model, sa.startMS = d.AgentName, d.AgentDisplayName, d.Model, ts
+	s.stream(d.ToolCallID).touch(ts)
+}
+
+func (s *session) onSubagentCompleted(ev *rawEvent, ts int64) {
+	var d rawSubagent
+	if json.Unmarshal(ev.Data, &d) != nil || d.ToolCallID == "" {
+		return
+	}
+	sa, added := s.subagentByID(d.ToolCallID)
+	if added {
+		sa.name, sa.displayName, sa.model = d.AgentName, d.AgentDisplayName, d.Model
+	}
+	sa.completed, sa.endMS, sa.durationMS = true, ts, d.DurationMS
+	s.stream(d.ToolCallID).touch(ts)
+}
+
+func (s *session) onShutdown(ev *rawEvent) {
+	var d rawShutdown
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	var u shutdownUsage
+	for _, m := range d.ModelMetrics {
+		// Fresh input comes only from tokenDetails.input: usage.inputTokens
+		// includes cache read/write and is never used.
+		if m.TokenDetails.Input != nil {
+			u.in += m.TokenDetails.Input.TokenCount
+		}
+		u.out += m.Usage.OutputTokens
+		u.cr += m.Usage.CacheReadTokens
+		u.cw += m.Usage.CacheWriteTokens
+		u.reason += m.Usage.ReasoningTokens
+	}
+	s.shutdowns = append(s.shutdowns, u)
 }
 
 // resolveParents sets each subagent's parent from the agentId of the
