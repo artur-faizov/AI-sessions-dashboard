@@ -298,8 +298,91 @@ test('refresh tolerates the selected session vanishing from the tree', async () 
 
     assert.ok(!ctx.fetchLog.some(u => u.startsWith('/api/calls')),
         'no calls fetch for a session that no longer exists');
-    assert.ok(ctx.els.get('#calls').innerHTML.includes('111'),
-        'previously rendered calls stay visible');
+    assert.equal(vm.runInNewContext('sel', ctx), null, 'the vanished session is deselected');
+    assert.ok(ctx.els.get('#detail').innerHTML.includes('detail.select'),
+        'detail panel drops the stale calls and asks to select a session');
+});
+
+test('a tree filter that hides the selected session clears the detail panel', async () => {
+    const ctx = boot({
+        '/api/tree': [sess(), sess({id: 's2', title: 'other'})],
+        '/api/calls/s1': {calls: [call({mid: 'm1', ctx: 111})]},
+    });
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+
+    vm.runInNewContext('treeFilter.text = "other"; applyTreeFilter();', ctx);
+    assert.equal(vm.runInNewContext('sel', ctx), null, 'the hidden session is deselected');
+    assert.ok(ctx.els.get('#detail').innerHTML.includes('detail.select'));
+
+    ctx.fetchLog.length = 0;
+    await ctx.load();
+    await settle();
+    assert.ok(!ctx.fetchLog.some(u => u.startsWith('/api/calls')),
+        'the hidden session is no longer polled');
+});
+
+test('a filter that keeps the selected session keeps the selection', async () => {
+    const ctx = boot({
+        '/api/tree': [sess(), sess({id: 's2', title: 'other'})],
+        '/api/calls/s1': {calls: [call({mid: 'm1', ctx: 111})]},
+    });
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    vm.runInNewContext('treeFilter.text = "fix"; applyTreeFilter();', ctx);
+    assert.equal(vm.runInNewContext('sel', ctx), 's1');
+});
+
+test('selecting a session hidden by a filter is refused', async () => {
+    const ctx = boot({'/api/tree': [sess(), sess({id: 's2', title: 'other'})]});
+    await settle();
+    vm.runInNewContext('treeFilter.text = "other"; applyTreeFilter();', ctx);
+    assert.equal(vm.runInNewContext('selectSession("s1")', ctx), false);
+});
+
+test('a stopped server is reported, and the report clears when it answers again', async () => {
+    const ctx = boot({'/api/tree': [sess()]});
+    await settle();
+    const badge = ctx.els.get('#offline');
+    assert.equal(badge.hidden, true, 'no badge while the server answers');
+
+    const okFetch = ctx.fetch;
+    vm.runInNewContext('fetch = async () => { throw new TypeError("Failed to fetch"); }', ctx);
+    await ctx.load(); // must not throw: the timer calls it
+    assert.equal(badge.hidden, false, 'unreachable server shows the badge');
+    assert.ok(badge.textContent.includes('offline'));
+    assert.ok(ctx.els.get('#tree').innerHTML.includes('data-id="s1"'), 'last known tree stays');
+
+    vm.runInNewContext('fetch = async () => ({ok: false, status: 502, json: async () => { throw new SyntaxError("x"); }})', ctx);
+    await ctx.load();
+    assert.equal(badge.hidden, false, 'a proxy error page counts as down too');
+
+    ctx.fetch = okFetch;
+    await ctx.load();
+    assert.equal(badge.hidden, true, 'badge goes away once the server answers');
+});
+
+test('a late calls response for an older request does not overwrite a newer one', async () => {
+    let release;
+    const ctx = boot({'/api/tree': [sess()]});
+    await settle();
+    const base = ctx.fetch;
+    let n = 0;
+    ctx.fetch = async u => {
+        if (!u.startsWith('/api/calls')) return base(u);
+        const mine = ++n;
+        if (mine === 1) await new Promise(r => { release = r; });
+        return {ok: true, json: async () => ({calls: [call({ctx: mine === 1 ? 111 : 777})]})};
+    };
+    const first = ctx.pick('s1');
+    await settle();
+    await ctx.refreshDetail();
+    release();
+    await first;
+    assert.ok(ctx.els.get('#calls').innerHTML.includes('777'), 'newer response wins');
+    assert.ok(!ctx.els.get('#calls').innerHTML.includes('111'), 'older response is dropped');
 });
 
 test('cancelling a rename re-renders the tree it emptied', async () => {
