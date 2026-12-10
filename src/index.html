@@ -282,6 +282,23 @@
             border-color: var(--acc)
         }
 
+        .offline {
+            color: #f7768e;
+            font-size: 12px;
+            margin-right: 6px;
+            white-space: nowrap
+        }
+
+        .rbtn.down {
+            color: #f7768e;
+            border-color: #f7768e
+        }
+
+        body.offline #tree, body.offline #detail {
+            opacity: .5;
+            filter: grayscale(.6)
+        }
+
         .rbtn.busy {
             color: var(--acc);
             border-color: var(--acc)
@@ -2564,7 +2581,7 @@
         <div class="dbsrcs" id="dbsrcs"></div>
         </div>
     </div></span>
-    <button class="rbtn" id="refresh" title="auto-refresh in 5s · click to refresh now"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">5</span></button></div></header>
+    <span id="offline" class="offline" hidden></span><button class="rbtn" id="refresh" title="auto-refresh in 5s · click to refresh now"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">5</span></button></div></header>
 <main>
     <div id="treepane">
         <div class="treehead"><div class="ptitle" id="treetitle"></div></div>
@@ -3975,6 +3992,7 @@
     // maps beat timestamps onto the identical time axis — spikes line up
     // vertically across sessions, making start order obvious.
     let NOW = 0, SPAN_TREE = [];
+    let SHOWN_IDS = new Set(); // ids of the sessions the last render put in the tree
 
     function render() {
         if (document.querySelector('#tree .rninput')) return; // keep an in-progress rename alive across auto-refresh
@@ -4006,6 +4024,7 @@
         h += `<div class="thead"><span class="chkcol"></span><span class="hlead"></span>${th('time', tr('tree.th.time'), tr('tree.th.time.tip'))}${thc('grow', tr('tree.th.session'), tr('tree.th.session.tip'))}${thc('', tr('tree.th.model'), tr('tree.th.model.tip'))}<span class="vals">${th('dur', tr('tree.th.dur'), tr('tree.th.dur.tip'))}<span class="hsp"></span>${th('ctx', tr('tree.th.ctx'), tr('tree.th.ctx.tip'))}<span class="hsp"></span>${th('tok', tr('tree.th.spent'), tr('tree.th.spent.tip'))}<span class="hsp"></span>${th('money', tr('tree.th.money'), tr('tree.th.money.tip'))}</span></div>`;
         let groups = 0;
         SHOWN = {roots: 0, total: TREE.length};
+        SHOWN_IDS = new Set();
         for (const [dirName, sessions] of docmap(roots)) {
             const vis = sessions.filter(matches);
             if (!vis.length) continue;
@@ -4028,6 +4047,8 @@
         syncGearStats();
         SPAN_TREE = filtered;
         renderSpan(filtered);
+        // the selected session is gone or hidden by a filter: its calls would show stale, unrelated data
+        if (sel && load.done && !SHOWN_IDS.has(sel)) clearSel();
     }
 
     function syncGearStats() {
@@ -4045,6 +4066,7 @@
     // favIn: an ancestor is a favourite, so the whole subtree stays visible —
     // including subagents spawned after the star was set (not in CHK.marked).
     function node(s, depth, HEARTS, favIn) {
+        SHOWN_IDS.add(s.id);
         const t = s.subtree;
         const fav = favIn || CHK.marked.has(s.id);
         const kids = sorted(s.children).filter(k =>
@@ -5119,8 +5141,9 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     }
 
     async function fillDetail(id) {
+        const seq = fillDetail.seq = (fillDetail.seq || 0) + 1;
         const cj = await getJson('/api/calls/' + encodeURIComponent(id), document.querySelector('#calls'));
-        if (sel !== id) return;
+        if (sel !== id || seq !== fillDetail.seq) return;
         if (cj) {
             CALLS = (cj.calls || []).map((c, i) => Object.assign({}, c, {n: i + 1}));
             SEGS = cj.segs || [];
@@ -5179,7 +5202,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
 
     function selectSession(id, o) {
         o = o || {};
-        if (!find(TREE, id)) return false;
+        if (!find(TREE, id) || (load.done && !SHOWN_IDS.has(id))) return false;
         if (o.reveal) revealPath(id);
         const nd = markSel(id);
         if (nd && o.scroll) nd.scrollIntoView({block: 'nearest'});
@@ -5194,19 +5217,22 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         return true;
     }
 
+    // clearSel: nothing selected — the detail panel shows the "select a session" hint
+    function clearSel() {
+        clearTimeout(selectSession.t);
+        sel = null;
+        CALLS = [];
+        renderSpan(SPAN_TREE);
+        markSel('');
+        syncUrl(null);
+        document.querySelector('#detail').innerHTML = emptyDetailHtml();
+    }
+
     function applyHashSel() {
         if (typeof location === 'undefined') return;
         let id = parseHashSel(location.hash);
         if (id && !find(TREE, id)) id = legacyIds(TREE).get(id) || id; // a link from before the merged view
-        if (!id && sel) {
-            clearTimeout(selectSession.t);
-            sel = null;
-            CALLS = [];
-            renderSpan(SPAN_TREE);
-            markSel('');
-            document.querySelector('#detail').innerHTML = emptyDetailHtml();
-            return;
-        }
+        if (!id && sel) return clearSel();
         if (id && id !== sel) selectSession(id, {reveal: true, scroll: true});
     }
 
@@ -5435,7 +5461,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         const all = [];
         (function walk(ns) {
             for (const n of ns) {
-                all.push(n);
+                if (SHOWN_IDS.has(n.id)) all.push(n);
                 walk(n.children);
             }
         })(TREE);
@@ -5738,6 +5764,22 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     }, true));
     loadAlerts();
 
+    // setOffline: the server stopped answering (err) or answers again (null). The tree and
+    // details stay as they were, dimmed, with the time of the last good refresh.
+    let lastOk = 0;
+
+    function setOffline(err) {
+        const b = document.querySelector('#offline');
+        if (!err) lastOk = Date.now();
+        b.hidden = !err;
+        if (err) {
+            b.textContent = tr('offline', {t: lastOk ? new Date(lastOk).toLocaleTimeString(I18N.locale()) : '—'});
+            b.title = tr('offline.tip', {msg: err.message || String(err)});
+        }
+        document.body.classList.toggle('offline', !!err);
+        document.querySelector('#refresh').classList.toggle('down', !!err);
+    }
+
     async function load() {
         const sp = document.querySelector('#refresh');
         sp.classList.add('busy');
@@ -5745,8 +5787,17 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         refreshLabel();
         try {
             const need = beatsNeed();
-            const r = await fetch('/api/tree?beats=' + need);
-            const j = await r.json();
+            let r, j;
+            try {
+                r = await fetch('/api/tree?beats=' + need);
+                j = await r.json().catch(() => null);
+                if (!r.ok && !(j && j.error === 'db_not_found')) throw new Error('HTTP ' + r.status);
+                if (!j) throw new Error('bad response');
+            } catch (e) {
+                setOffline(e);
+                return;
+            }
+            setOffline(null);
             const pv = r.headers && r.headers.get('X-Prices-Ver');
             if (pv && pv !== PRICES.ver && !PRICES.pending) await pullPrices();
             if (j && j.error === 'db_not_found') {
