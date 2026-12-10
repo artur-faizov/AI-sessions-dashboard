@@ -17,7 +17,7 @@ import (
 )
 
 // Version can be overridden at build time: -ldflags "-X .../src/dashboard.Version=…"
-var Version = "3.4.3"
+var Version = "3.4.4"
 
 const defaultPort = 8787
 
@@ -104,6 +104,7 @@ func Run(providers []provider.Provider, args []string) int {
 
 	handler := newServer(dev, providers)
 	handler.prices.path = defaultPricesPath()
+	handler.settings.path = defaultSettingsPath()
 	go handler.warmTree()
 	srv := &http.Server{Handler: handler}
 	mainMu.Lock()
