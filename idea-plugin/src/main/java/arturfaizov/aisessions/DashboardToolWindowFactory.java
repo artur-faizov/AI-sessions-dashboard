@@ -11,6 +11,8 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.idea.AppMode;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
@@ -35,15 +37,25 @@ public final class DashboardToolWindowFactory implements ToolWindowFactory, Dumb
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
         ContentManager cm = toolWindow.getContentManager();
+        // A Remote Development / WSL thin client rebuilds the backend's Swing as its own
+        // controls and cannot show custom-painted ones, so the native tab would be blank
+        // there. Show only the web dashboard (JCEF is forwarded); the hidden panel still
+        // polls the server for the IDE notifications.
+        boolean remote = AppMode.isRemoteDevHost();
         SessionsPanel sessions = new SessionsPanel(project);
-        Content native_ = ContentFactory.getInstance().createContent(sessions, "Sessions", false);
-        native_.setDisposer(sessions);
-        cm.addContent(native_);
+        if (remote) {
+            Disposer.register(toolWindow.getDisposable(), sessions);
+        } else {
+            Content native_ = ContentFactory.getInstance().createContent(sessions, "Sessions", false);
+            native_.setDisposer(sessions);
+            cm.addContent(native_);
+        }
 
         DashboardPanel web = new DashboardPanel();
         Content webContent = ContentFactory.getInstance().createContent(web, "Dashboard", false);
         webContent.setDisposer(web);
         cm.addContent(webContent);
+        if (remote) web.load();
         sessions.onFullView(() -> {
             cm.setSelectedContent(webContent);
             if (!web.loaded()) web.load();
@@ -61,7 +73,7 @@ public final class DashboardToolWindowFactory implements ToolWindowFactory, Dumb
                 new AnAction("Reload", "Reload the dashboard", AllIcons.Actions.Refresh) {
                     @Override
                     public void actionPerformed(@NotNull AnActionEvent e) {
-                        if (webContent.isSelected()) web.load();
+                        if (remote || webContent.isSelected()) web.load();
                         else sessions.refreshNow();
                     }
                 },

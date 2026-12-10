@@ -20,7 +20,14 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.2</b></p>
+  <change-notes><![CDATA[<p><b>3.4.3</b></p>
+    <ul>
+      <li>The AI Sessions tool window now appears in Remote Development and WSL (thin client), showing the
+        web dashboard there: the thin client can't draw the native Sessions tab</li>
+      <li>Linux: the dashboard's Update button no longer replaces the server bundled in the plugin; the IDE
+        updates the plugin</li>
+    </ul>
+    <p><b>3.4.2</b></p>
     <ul>
       <li>Windows: in-app update now runs the installer (it was downloaded but never started)</li>
     </ul>
@@ -86,5 +93,11 @@
   <extensions defaultExtensionNs="com.intellij">
     <notificationGroup id="AI Sessions" displayType="BALLOON" />
     <toolWindow id="AI Sessions" anchor="bottom" icon="/icons/toolWindow.svg" factoryClass="arturfaizov.aisessions.DashboardToolWindowFactory" />
+    <!-- Remote Development / WSL (thin client): the backend forwards a tool window to the
+         client only in a mirror-like mode. An unknown id defaults to "disable" (no stripe
+         button), and "fallback" is reserved for windows the client implements natively.
+         "mirror" (what the bundled make/npm windows use) shows this window's backend Swing
+         UI on the client. The EP exists since 2026.2; older IDEs ignore it. -->
+    <toolWindowExtractorMode id="AI Sessions" mode="mirror" />
   </extensions>
 </idea-plugin>

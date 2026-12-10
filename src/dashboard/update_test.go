@@ -26,6 +26,7 @@ func TestInstallKind(t *testing.T) {
 		{"/opt/homebrew/Cellar/ai-sessions-dashboard/3.2.5/bin/ai-sessions-dashboard", "darwin", kindBrew},
 		{"/home/linuxbrew/.linuxbrew/Cellar/ai-sessions-dashboard/3.2.5/bin/ai-sessions-dashboard", "linux", kindBrew},
 		{"/Users/u/Library/Application Support/JetBrains/GoLand2026.3/plugins/ai-sessions-dashboard/bin/dashboard-mac-darwin", "darwin", kindPlugin},
+		{"/home/u/.local/share/JetBrains/GoLand2026.3/ai-sessions-dashboard/bin/dashboard-lin-x64", "linux", kindPlugin},
 		{"/usr/bin/ai-sessions-dashboard", "linux", kindDeb},
 		{`C:\Users\u\AppData\Local\Programs\AI Sessions Dashboard\dashboard.exe`, "windows", kindWinApp},
 		{"/Users/u/Downloads/dashboard", "darwin", kindBinary},

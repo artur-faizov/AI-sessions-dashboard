@@ -108,6 +108,12 @@ make idea-plugin   # make build-all, then idea-plugin/./gradlew buildPlugin
   IDE SDK it compiles against (`platformType`/`platformVersion` in
   `idea-plugin/gradle.properties`, which also holds `pluginVersion`).
 - `./gradlew verifyPlugin` runs the JetBrains Plugin Verifier against that IDE.
+- Remote Development and WSL (thin client, 2026.2+): the backend forwards a tool window to
+  the frontend only in a mirror-like mode; an unknown id defaults to "disable" (no stripe
+  button), and "fallback" is only for windows the client implements itself (Commit, Debug).
+  `plugin.xml` registers `<toolWindowExtractorMode id="AI Sessions" mode="mirror"/>`, like
+  the bundled make/npm windows, so the client shows the backend's Swing UI; older IDEs
+  ignore that unknown extension point.
 
 ### Herdr panel
 
