@@ -11,7 +11,8 @@ func TestCacheReusesFactsWhileRowsUnchanged(t *testing.T) {
 	defer pool.Close()
 	now := nowMS()
 	seedSession(t, pool, "s1", now, nil, nil, nil, 1)
-	seedMsg(t, pool, "m1", "s1", now-1000, "assistant", true)
+	// older than settleMS: a row this old is trusted while unchanged
+	seedMsg(t, pool, "m1", "s1", now-10*settleMS, "assistant", true)
 	p := activateDB(t, path)
 	_, poolRO := p.poolFor()
 	st, err := openStore(poolRO)
@@ -49,6 +50,30 @@ func TestCacheRefreshesWhenMessageChanges(t *testing.T) {
 	}
 	if n := flatten(mustTree(t, p))["s1"]; n.MaxCtx != 500 {
 		t.Fatalf("maxctx %d after update, want 500", n.MaxCtx)
+	}
+}
+
+// opencode may rewrite a row within the millisecond the dashboard read it,
+// leaving time_updated and the fingerprint unchanged: a recently updated row
+// must not be trusted from the cache.
+func TestCacheRereadsRowsUpdatedWithinSettle(t *testing.T) {
+	pool, path := fixturePool(t)
+	defer pool.Close()
+	now := nowMS()
+	seedSession(t, pool, "s1", now, nil, nil, nil, 1)
+	seedMsg(t, pool, "m1", "s1", now-1000, "assistant", true)
+	p := activateDB(t, path)
+	if n := flatten(mustTree(t, p))["s1"]; n.MaxCtx != 10 {
+		t.Fatalf("maxctx %d, want 10", n.MaxCtx)
+	}
+	d := jdump(map[string]any{"role": "assistant",
+		"tokens": map[string]any{"input": 500, "output": 5,
+			"cache": map[string]any{"read": 0, "write": 0}, "reasoning": 0}})
+	if _, err := pool.Exec(`UPDATE message SET data = ? WHERE id = 'm1'`, d); err != nil {
+		t.Fatal(err)
+	}
+	if n := flatten(mustTree(t, p))["s1"]; n.MaxCtx != 500 {
+		t.Fatalf("maxctx %d after a same-millisecond update, want 500", n.MaxCtx)
 	}
 }
 

@@ -46,6 +46,14 @@ function boot(routes = {}) {
         querySelector: sel => sel === '#tree .rninput' ? null : el(sel),
         querySelectorAll: () => [],
         addEventListener() {},
+        createElement: name => {
+            const e = new El(name);
+            e.on = {};
+            e.addEventListener = (t, fn) => { e.on[t] = fn; };
+            e.focus = () => {};
+            e.remove = () => {};
+            return e;
+        },
     };
     const rmap = new Map(Object.entries(routes));
     const fetchLog = [];
@@ -292,4 +300,20 @@ test('refresh tolerates the selected session vanishing from the tree', async () 
         'no calls fetch for a session that no longer exists');
     assert.ok(ctx.els.get('#calls').innerHTML.includes('111'),
         'previously rendered calls stay visible');
+});
+
+test('cancelling a rename re-renders the tree it emptied', async () => {
+    const ctx = boot({'/api/tree': [sess()], '/api/prompt/s1': {texts: []}, '/api/calls/s1': {calls: []}});
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    ctx.render();
+    const tree = ctx.els.get('#tree');
+    const writes = tree.writes;
+    let inp = null;
+    const ttl = {querySelector: () => null, textContent: 'fix session', appendChild: e => { inp = e; }};
+    ctx.renameSession({stopPropagation() {}, target: {dataset: {id: 's1'}, closest: () => ttl}});
+    assert.equal(ttl.textContent, '', 'the title is swapped for the input');
+    inp.on.keydown({key: 'Escape', stopPropagation() {}});
+    assert.ok(tree.writes > writes, 'Escape must rewrite the tree, or the row stays without its title');
 });

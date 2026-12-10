@@ -397,6 +397,7 @@ func (s *session) resolveParents() {
 type cachedSession struct {
 	info    os.FileInfo
 	offset  int64
+	mark    []byte // provider.ReadMark at offset
 	wsTime  int64
 	parsed  *session
 	pending map[string]*rawToolStart
@@ -443,7 +444,7 @@ func (p *Provider) loadSession(id string) *session {
 		p.cache = map[string]cachedSession{}
 	}
 	c := p.cache[path]
-	if provider.FileRewritten(c.info, info) {
+	if provider.FileReplaced(path, c.info, info, c.offset, c.mark) {
 		c = cachedSession{parsed: newSession(id, dir), pending: map[string]*rawToolStart{}}
 	}
 	s := c.parsed
@@ -457,6 +458,7 @@ func (p *Provider) loadSession(id string) *session {
 				s.apply(b, c.pending)
 			}
 		})
+		c.mark = provider.ReadMark(path, c.offset)
 		c.info = info
 		s.resolveParents()
 	}

@@ -639,12 +639,13 @@ func (c *Provider) loadFile(path string) *claudeFile {
 	}
 	cf := c.cache[path]
 	switch {
-	case provider.FileRewritten(cf.info, info):
+	case provider.FileReplaced(path, cf.info, info, cf.offset, cf.mark):
 		cf = cachedFile{p: newClaudeParser(path)}
 	case provider.FileUnchanged(cf.info, info):
 		return cf.p.f
 	}
 	cf.offset = provider.TailFile(path, cf.offset, func(b []byte) { cf.p.apply(string(b)) })
+	cf.mark = provider.ReadMark(path, cf.offset)
 	cf.info = info
 	c.cache[path] = cf
 	return cf.p.f

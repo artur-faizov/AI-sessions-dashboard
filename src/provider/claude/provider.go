@@ -23,6 +23,7 @@ var _ provider.Provider = (*Provider)(nil)
 type cachedFile struct {
 	info   os.FileInfo
 	offset int64
+	mark   []byte // provider.ReadMark at offset
 	p      *claudeParser
 }
 

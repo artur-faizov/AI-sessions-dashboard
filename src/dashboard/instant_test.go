@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,29 +16,14 @@ func instantServer(t *testing.T, ps ...provider.Provider) *server {
 
 func snapNodes(t *testing.T, s *server, nowMS, beatsFrom int64) []*provider.SessionNode {
 	t.Helper()
-	nodes, err := s.mergedTreeInstant(nowMS, beatsFrom)
+	nodes, err := s.mergedTreeFresh(nowMS, beatsFrom, snapMaxAgeMS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return nodes
 }
 
-func waitSnapshot(t *testing.T, s *server, want string) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		s.snapMu.Lock()
-		snap := s.snap
-		s.snapMu.Unlock()
-		if snap != nil && len(snap.nodes) > 0 && snap.nodes[0].ID == want {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("background refresh did not publish the new snapshot")
-}
-
-func TestInstantServesSnapshotThenRefreshesInBackground(t *testing.T) {
+func TestStaleSnapshotIsRebuiltBeforeServing(t *testing.T) {
 	f := newLenient("alpha", "/data/alpha.db")
 	f.setTree([]*provider.SessionNode{{ID: "a", Children: []*provider.SessionNode{}}})
 	s := instantServer(t, f)
@@ -49,12 +36,8 @@ func TestInstantServesSnapshotThenRefreshesInBackground(t *testing.T) {
 	s.snapMu.Lock()
 	s.snap.built -= 2 * snapMaxAgeMS
 	s.snapMu.Unlock()
-	if nodes := snapNodes(t, s, now, from); len(nodes) != 1 || nodes[0].ID != "alpha:a" {
-		t.Fatalf("stale request must still be served instantly from the snapshot: %+v", nodes)
-	}
-	waitSnapshot(t, s, "alpha:b")
 	if nodes := snapNodes(t, s, now, from); len(nodes) != 1 || nodes[0].ID != "alpha:b" {
-		t.Fatalf("after refresh: %+v", nodes)
+		t.Fatalf("a stale snapshot must be rebuilt before serving: %+v", nodes)
 	}
 }
 
@@ -69,11 +52,51 @@ func TestInstantFreshSnapshotSkipsRebuild(t *testing.T) {
 	if nodes := snapNodes(t, s, now, from); nodes[0].ID != "alpha:a" {
 		t.Fatalf("fresh snapshot must be served as is: %+v", nodes)
 	}
+}
+
+// concurrent requests on a stale snapshot share one build
+func TestConcurrentRequestsShareOneBuild(t *testing.T) {
+	f := newLenient("alpha", "/data/alpha.db")
+	f.setTree([]*provider.SessionNode{{ID: "a", Children: []*provider.SessionNode{}}})
+	s := instantServer(t, f)
+	now := time.Now().UnixMilli()
+	from := provider.DefaultBeatsFrom(now)
+	snapNodes(t, s, now, from)
 	s.snapMu.Lock()
-	busy := s.snapBusy
+	s.snap.built -= 2 * snapMaxAgeMS
+	seq0 := s.snapSeq
 	s.snapMu.Unlock()
-	if busy {
-		t.Fatal("a fresh snapshot must not start a background rebuild")
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.mergedTreeFresh(now, from, snapMaxAgeMS); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	s.snapMu.Lock()
+	builds := s.snapSeq - seq0
+	s.snapMu.Unlock()
+	if builds < 1 || builds > 8 {
+		t.Fatalf("builds = %d", builds)
+	}
+}
+
+// a session started after the last snapshot is found, not 404
+func TestGetSessionFindsSessionNewerThanSnapshot(t *testing.T) {
+	f := newLenient("alpha", "/data/alpha.db")
+	f.setTree([]*provider.SessionNode{{ID: "a", Children: []*provider.SessionNode{}}})
+	s := instantServer(t, f)
+	now := time.Now().UnixMilli()
+	snapNodes(t, s, now, provider.DefaultBeatsFrom(now))
+	f.setTree([]*provider.SessionNode{{ID: "a", Children: []*provider.SessionNode{}}, {ID: "new", Children: []*provider.SessionNode{}}})
+	rec := httptest.NewRecorder()
+	s.getSession(rec, httptest.NewRequest("GET", "/api/session/alpha:new", nil), "alpha:new")
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 }
 

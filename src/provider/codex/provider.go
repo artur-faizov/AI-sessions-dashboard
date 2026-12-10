@@ -21,6 +21,7 @@ type Provider struct {
 type cachedFile struct {
 	info   os.FileInfo
 	offset int64
+	mark   []byte // provider.ReadMark at offset
 	s      *session
 }
 
@@ -114,7 +115,7 @@ func (p *Provider) refresh(path string) {
 		return
 	}
 	f := p.files[path]
-	if f == nil || provider.FileRewritten(f.info, info) {
+	if f == nil || provider.FileReplaced(path, f.info, info, f.offset, f.mark) {
 		f = &cachedFile{s: newSession()}
 		p.files[path] = f
 	}
@@ -126,6 +127,7 @@ func (p *Provider) refresh(path string) {
 		f.s.parse(b, off)
 		off += int64(len(b))
 	})
+	f.mark = provider.ReadMark(path, f.offset)
 	f.info = info
 }
 

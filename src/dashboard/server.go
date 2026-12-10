@@ -21,9 +21,10 @@ type server struct {
 	off map[string]bool // providers switched off in the settings
 
 	snapMu   sync.Mutex
-	snap     *treeSnap // last built tree, served instantly
-	snapBusy bool      // a background rebuild is running
-	cfgGen   uint64    // bumped on provider settings changes
+	snap     *treeSnap     // last built tree, reused for snapMaxAgeMS
+	snapWait chan struct{} // closed when the running build ends; nil when idle
+	snapSeq  uint64        // number of the latest build started
+	cfgGen   uint64        // bumped on provider settings changes
 
 	prices priceStore // token prices shared by the page and API clients
 }
@@ -116,7 +117,7 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		if v, err := strconv.ParseInt(r.URL.Query().Get("beats"), 10, 64); err == nil && v > 0 && v < beatsFrom {
 			beatsFrom = v
 		}
-		nodes, err := s.mergedTreeInstant(now, beatsFrom)
+		nodes, err := s.mergedTreeFresh(now, beatsFrom, snapMaxAgeMS)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -250,12 +251,20 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	now := time.Now().UnixMilli()
-	nodes, err := s.mergedTreeInstant(now, provider.DefaultBeatsFrom(now))
+	nodes, err := s.mergedTreeFresh(now, provider.DefaultBeatsFrom(now), snapMaxAgeMS)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	n, path := findNode(nodes, id, nil)
+	if n == nil {
+		// a session started since the reused snapshot: look again in a new build
+		if nodes, err = s.mergedTreeFresh(now, provider.DefaultBeatsFrom(now), -1); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		n, path = findNode(nodes, id, nil)
+	}
 	if n == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "session not found: " + id})
 		return

@@ -187,9 +187,7 @@ func (s *store) messages(sid string, sinceMs int64) ([]msg, error) {
 			return cm, nil
 		}
 		m.sid, m.v2, m.d = sid, v2, msgData(v2, typ, data)
-		if s.rows != nil {
-			s.rows.msgs[m.id] = rowT[msg]{updated, m}
-		}
+		s.rows.putMsg(m.id, updated, m)
 		return m, nil
 	})
 }
@@ -251,9 +249,7 @@ func (s *store) parts(sid string) ([]part, error) {
 			role = md["role"]
 		}
 		p := part{mid: mid, role: role, d: decodeData(pdata)}
-		if s.rows != nil {
-			s.rows.parts[pid] = rowT[part]{updated, p}
-		}
+		s.rows.putPart(pid, updated, p)
 		return p, nil
 	})
 }
@@ -338,9 +334,7 @@ func (s *store) partRowsV2(where string, arg string) (map[string][]map[string]an
 			continue
 		}
 		d := partV2(decodeData(data))
-		if s.rows != nil {
-			s.rows.parts[key] = rowT[part]{updated, part{mid: mid, d: d}}
-		}
+		s.rows.putPart(key, updated, part{mid: mid, d: d})
 		out[mid] = append(out[mid], d)
 	}
 	return out, rows.Err()

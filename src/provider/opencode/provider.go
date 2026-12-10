@@ -47,9 +47,10 @@ func statKeyOf(path string) statKey {
 
 // versions returns batch session fingerprints, recomputing them only when the
 // database or its WAL changed since the last pass; an idle rebuild reuses the
-// cached map without any fingerprint query.
-func (p *Provider) versions(pool *sql.DB) (map[string]sessVer, error) {
-	path, _, _ := p.current()
+// cached map without any fingerprint query. It runs inside withPool, so the
+// caller passes the path: taking p.mu again here would deadlock against a
+// SetDataPath waiting for the write lock.
+func (p *Provider) versions(pool *sql.DB, path string) (map[string]sessVer, error) {
 	key := statKeyOf(path)
 	p.verMu.Lock()
 	defer p.verMu.Unlock()
@@ -218,7 +219,7 @@ func (p *Provider) BuildTree(nowMS int64) ([]*provider.SessionNode, error) {
 
 func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) (out []*provider.SessionNode, err error) {
 	err = p.withPool(func(pool *sql.DB) error {
-		vers, err := p.versions(pool)
+		vers, err := p.versions(pool, p.path) // p.mu is read-locked by withPool
 		if err != nil {
 			return err
 		}

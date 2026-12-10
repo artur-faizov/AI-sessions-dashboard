@@ -282,6 +282,11 @@
             border-color: var(--acc)
         }
 
+        .rbtn.busy {
+            color: var(--acc);
+            border-color: var(--acc)
+        }
+
         .rbtn.off .ricon .on, .rbtn:not(.off) .ricon .off {
             display: none
         }
@@ -2559,7 +2564,7 @@
         <div class="dbsrcs" id="dbsrcs"></div>
         </div>
     </div></span>
-</div></header>
+    <button class="rbtn" id="refresh" title="auto-refresh in 5s · click to refresh now"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">5</span></button></div></header>
 <main>
     <div id="treepane">
         <div class="treehead"><div class="ptitle" id="treetitle"></div></div>
@@ -2685,6 +2690,8 @@
         el.innerHTML = h;
         return true;
     }
+    // call before editing el's DOM by hand, so the next setHtml rewrites it
+    const forgetHtml = el => { if (el) LAST_HTML.delete(el); };
     // FILTER-LOGIC-START
     // Pure filter predicates — no DOM access. test/filter.test.mjs extracts exactly
     // this block and runs it in node, so keep it self-contained between the markers.
@@ -3660,6 +3667,7 @@
         const s = find(TREE, id);
         const ttl = e.target.closest('.ttl');
         if (!s || !ttl || ttl.querySelector('.rninput')) return;
+        forgetHtml(document.querySelector('#tree'));
         const inp = document.createElement('input');
         inp.type = 'text';
         inp.className = 'rninput';
@@ -5257,14 +5265,12 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         if (sel) sel.removeAllRanges();
         toggleNode(nd);
     });
-    const refreshBtn = document.querySelector('#refresh');
-    if (refreshBtn) refreshBtn.addEventListener('click', load);
+    document.querySelector('#refresh').addEventListener('click', load);
 
     let refreshLeft = 5;
 
     function refreshLabel() {
         const b = document.querySelector('#refresh');
-        if (!b) return;
         const n = document.querySelector('#refnum');
         if (n) n.textContent = refreshLeft; else b.textContent = refreshLeft;
         b.title = tr('refresh.title', {n: refreshLeft});
@@ -5734,7 +5740,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
 
     async function load() {
         const sp = document.querySelector('#refresh');
-        if (sp) sp.classList.add('busy');
+        sp.classList.add('busy');
         refreshLeft = 5;
         refreshLabel();
         try {
@@ -5766,7 +5772,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
                 if (!sel) autoSelect();
             }
         } finally {
-            if (sp) sp.classList.remove('busy');
+            sp.classList.remove('busy');
         }
     }
 

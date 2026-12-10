@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"sync"
+	"time"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
@@ -43,6 +44,7 @@ func (s *store) version(sid string) (sessVer, error) {
 // rows whose time_updated changed.
 type sessFacts struct {
 	ver       sessVer
+	settled   bool // every row was read settleMS after its last update
 	calls     []provider.CallRec
 	maxCtx    int64
 	beats     []provider.Beat
@@ -52,33 +54,70 @@ type sessFacts struct {
 	rows      *rowCache
 }
 
+// settleMS is how long after its time_updated a row must have been read
+// before its parsed copy is trusted. opencode stamps time_updated in whole
+// milliseconds, so a second write within the millisecond of an earlier read
+// leaves time_updated (and the session fingerprint) unchanged; the margin also
+// covers clock skew between opencode and the dashboard (e.g. Windows vs WSL).
+const settleMS = 2000
+
 // rowCache memoizes parsed message/part rows by id and time_updated. Entries
 // are never mutated after publication, so a recompute falls back to the
-// previous generation's cache (prev) and promotes its hits.
+// previous generation's cache (prev) and promotes its hits. A row read
+// within settleMS of its time_updated is parsed again next time.
 type rowCache struct {
-	msgs  map[string]rowT[msg]
-	parts map[string]rowT[part]
-	prev  *rowCache
+	msgs   map[string]rowT[msg]
+	parts  map[string]rowT[part]
+	prev   *rowCache
+	now    int64 // when this generation's rows are read (unix ms)
+	maxUpd int64 // the newest time_updated among the rows of this generation
 }
 
 type rowT[T any] struct {
 	updated int64
+	seen    int64 // when the row was read (unix ms)
 	v       T
 }
 
-func newRowCache(prev *rowCache) *rowCache {
-	return &rowCache{msgs: map[string]rowT[msg]{}, parts: map[string]rowT[part]{}, prev: prev}
+// settled reports whether the row was read long enough after its last
+// update that a later write must carry a newer time_updated.
+func (r rowT[T]) settled() bool { return r.seen-r.updated > settleMS }
+
+func newRowCache(prev *rowCache, nowMS int64) *rowCache {
+	return &rowCache{msgs: map[string]rowT[msg]{}, parts: map[string]rowT[part]{}, prev: prev, now: nowMS}
+}
+
+func (rc *rowCache) see(updated int64) {
+	if updated > rc.maxUpd {
+		rc.maxUpd = updated
+	}
+}
+
+func (rc *rowCache) putMsg(id string, updated int64, m msg) {
+	if rc != nil {
+		rc.msgs[id] = rowT[msg]{updated, rc.now, m}
+	}
+}
+
+func (rc *rowCache) putPart(id string, updated int64, p part) {
+	if rc != nil {
+		rc.parts[id] = rowT[part]{updated, rc.now, p}
+	}
 }
 
 func (rc *rowCache) msg(id string, updated int64) (m msg, ok bool) {
 	if rc == nil {
 		return
 	}
-	if r, has := rc.msgs[id]; has && r.updated == updated {
+	rc.see(updated)
+	if r, has := rc.msgs[id]; has && r.updated == updated && r.settled() {
 		return r.v, true
 	}
-	if m, ok = rc.prev.msg(id, updated); ok {
-		rc.msgs[id] = rowT[msg]{updated, m}
+	if rc.prev != nil {
+		if r, has := rc.prev.msgs[id]; has && r.updated == updated && r.settled() {
+			rc.msgs[id] = r
+			return r.v, true
+		}
 	}
 	return
 }
@@ -87,11 +126,15 @@ func (rc *rowCache) part(id string, updated int64) (p part, ok bool) {
 	if rc == nil {
 		return
 	}
-	if r, has := rc.parts[id]; has && r.updated == updated {
+	rc.see(updated)
+	if r, has := rc.parts[id]; has && r.updated == updated && r.settled() {
 		return r.v, true
 	}
-	if p, ok = rc.prev.part(id, updated); ok {
-		rc.parts[id] = rowT[part]{updated, p}
+	if rc.prev != nil {
+		if r, has := rc.prev.parts[id]; has && r.updated == updated && r.settled() {
+			rc.parts[id] = r
+			return r.v, true
+		}
 	}
 	return
 }
@@ -123,7 +166,7 @@ func (c *callCache) get(sid string, ver sessVer) (sessFacts, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f, ok := c.m[sid]
-	return f, ok && f.ver == ver
+	return f, ok && f.ver == ver && f.settled
 }
 
 // getAny returns the last entry of sid regardless of its version, so a
@@ -189,7 +232,8 @@ func sessionFactsCached(st *store, sid string, cc *callCache) (sessFacts, error)
 		return f, nil
 	}
 	prev, _ := cc.getAny(sid)
-	st.rows = newRowCache(prev.rows)
+	now := time.Now().UnixMilli()
+	st.rows = newRowCache(prev.rows, now)
 	f, err := sessionFacts(st, sid)
 	st.rows = nil
 	if err != nil {
@@ -197,6 +241,9 @@ func sessionFactsCached(st *store, sid string, cc *callCache) (sessFacts, error)
 	}
 	f.rows.prev = nil // published cache must not retain older generations
 	f.ver = ver
+	// a row written in the millisecond just read could change again without
+	// moving the fingerprint: recompute such a session until it settles
+	f.settled = now-f.rows.maxUpd > settleMS
 	cc.put(sid, f)
 	return f, nil
 }

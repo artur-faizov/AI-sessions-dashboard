@@ -46,6 +46,42 @@ func FileRewritten(prev, cur os.FileInfo) bool {
 		(cur.Size() == prev.Size() && !cur.ModTime().Equal(prev.ModTime()))
 }
 
+// markLen is how many bytes before the parsed offset ReadMark keeps.
+const markLen = 64
+
+// ReadMark returns the up to markLen bytes of path that end at offset (nil
+// when they cannot be read), the mark FileReplaced checks on the next read.
+func ReadMark(path string, offset int64) []byte {
+	if offset <= 0 {
+		return nil
+	}
+	start := max(offset-markLen, 0)
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer fh.Close()
+	b := make([]byte, offset-start)
+	if _, err := fh.ReadAt(b, start); err != nil {
+		return nil
+	}
+	return b
+}
+
+// FileReplaced is FileRewritten plus a content check for a file that grew on
+// the same inode: the bytes before the parsed offset must still be the mark
+// ReadMark took after the last parse, else the file was rewritten in place
+// (truncated and written longer) rather than appended to.
+func FileReplaced(path string, prev, cur os.FileInfo, offset int64, mark []byte) bool {
+	if FileRewritten(prev, cur) {
+		return true
+	}
+	if FileUnchanged(prev, cur) {
+		return false
+	}
+	return !bytes.Equal(ReadMark(path, offset), mark)
+}
+
 // FileUnchanged reports whether cur matches prev in size and mtime.
 func FileUnchanged(prev, cur os.FileInfo) bool {
 	return prev != nil && cur.Size() == prev.Size() && cur.ModTime().Equal(prev.ModTime())
@@ -67,12 +103,14 @@ func WantBeats(n *SessionNode, beatsFrom int64) bool {
 	return n.Active || n.Updated > beatsFrom
 }
 
-// ClipBeats drops, in place and through the whole tree, the beats that ended
-// before from; an in-flight beat (end 0) is always kept.
+// ClipBeats drops, through the whole tree, the beats that ended before from;
+// an in-flight beat (end 0) is always kept. Each node gets a new Beats slice,
+// the old backing array is left as it was.
 func ClipBeats(nodes []*SessionNode, from int64) {
 	for _, n := range nodes {
 		if n.Beats != nil {
-			kept := n.Beats[:0]
+			// a new slice: the old backing array may be shared with a cache
+			kept := make([]Beat, 0, len(n.Beats))
 			for _, b := range n.Beats {
 				if b[1] == 0 || b[1] >= from || b[0] >= from {
 					kept = append(kept, b)
