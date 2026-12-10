@@ -213,8 +213,8 @@ func ToolOutput(v any) string {
 
 func segClip(v any) string {
 	s, _ := Clip(v)
-	if r := []rune(s); len(r) > SegInputMax {
-		s = string(r[:SegInputMax]) + "…"
+	if c, cut := clipRunes(s, SegInputMax); cut {
+		return c + "…"
 	}
 	return s
 }
@@ -230,6 +230,22 @@ func ToolPart(name, status, input, output any) TriggerPartTool {
 	in, ci := Clip(input)
 	out, co := Clip(output)
 	return TriggerPartTool{Kind: "tool", Tool: name, Status: status, Input: in, CutI: ci, Output: out, CutO: co}
+}
+
+// clipRunes cuts s to its first max runes without converting it to []rune.
+// The cut copy does not pin the long original in memory.
+func clipRunes(s string, max int) (string, bool) {
+	if len(s) <= max { // no more bytes than max: no more runes either
+		return s, false
+	}
+	n := 0
+	for i := range s {
+		if n == max {
+			return strings.Clone(s[:i]), true
+		}
+		n++
+	}
+	return s, false
 }
 
 // TriggerMax is the per-value character cap on trigger part text.
@@ -252,11 +268,7 @@ func Clip(v any) (string, bool) {
 		}
 		s = strings.TrimRight(buf.String(), "\n")
 	}
-	r := []rune(s)
-	if len(r) > TriggerMax {
-		return string(r[:TriggerMax]), true
-	}
-	return s, false
+	return clipRunes(s, TriggerMax)
 }
 
 // ExpandUser expands a leading "~" to the user's home directory.

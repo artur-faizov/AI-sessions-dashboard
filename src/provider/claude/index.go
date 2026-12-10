@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"maps"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
@@ -78,6 +80,14 @@ type claudeFile struct {
 	// hold the thread's user and assistant lines back for minutes and write
 	// them later in one go; until then they are the only trace of the calls.
 	apiReqs []int64
+	// memo caches calls(): a parsed file never changes (a new mtime gets a
+	// new parse). Copies made per scan (fork drop, join) start without one.
+	memo *callsMemo
+}
+
+type callsMemo struct {
+	once  sync.Once
+	calls []provider.CallRec
 }
 
 // --- raw JSON shapes ---
@@ -229,13 +239,13 @@ func newClaudeParser(path string) *claudeParser {
 }
 
 // apply parses one transcript line; malformed lines are skipped.
-func (p *claudeParser) apply(line string) {
-	line = strings.TrimSpace(line)
-	if line == "" {
+func (p *claudeParser) apply(line []byte) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
 		return
 	}
 	var raw claudeRawLine
-	if err := json.Unmarshal([]byte(line), &raw); err != nil {
+	if err := json.Unmarshal(line, &raw); err != nil {
 		return
 	}
 	switch raw.Type {
@@ -517,6 +527,7 @@ func (idx *claudeIndex) dropForkCopies() {
 			continue
 		}
 		c := *f
+		c.memo = nil
 		c.messages = nil
 		c.firstMS = 0
 		for _, m := range f.messages {
@@ -662,7 +673,11 @@ func (c *Provider) loadFile(path string) *claudeFile {
 	case provider.FileUnchanged(cf.info, info):
 		return cf.p.f
 	}
-	cf.offset = provider.TailFile(path, cf.offset, func(b []byte) { cf.p.apply(string(b)) })
+	prev := cf.offset
+	cf.offset = provider.TailFile(path, cf.offset, cf.p.apply)
+	if cf.offset != prev || cf.p.f.memo == nil {
+		cf.p.f.memo = &callsMemo{} // new lines: calls() is recomputed once
+	}
 	cf.mark = provider.ReadMark(path, cf.offset)
 	cf.info = info
 	c.cache[path] = cf
@@ -708,7 +723,16 @@ func (m *claudeMsg) asksHuman() bool {
 	return slices.ContainsFunc(m.toolUses, func(tu claudeToolUse) bool { return provider.IsAskTool(tu.name) })
 }
 
+// calls returns the file's AI calls; the result is shared, do not modify it.
 func (f *claudeFile) calls() []provider.CallRec {
+	if f.memo == nil {
+		return f.buildCalls()
+	}
+	f.memo.once.Do(func() { f.memo.calls = f.buildCalls() })
+	return f.memo.calls
+}
+
+func (f *claudeFile) buildCalls() []provider.CallRec {
 	calls := []provider.CallRec{}
 	var prev, lastIn *claudeMsg // lastIn: last line not written by the assistant
 	// A request spans several assistant lines (one per content block) and
