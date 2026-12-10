@@ -135,7 +135,10 @@ func installKind(exe, goos string, dev bool) string {
 	switch {
 	case dev || strings.Contains(lp, "/go-build") || strings.Contains(lp, "/caches/go-build/"):
 		return kindDevelop
-	case strings.Contains(lp, "/plugins/") && strings.Contains(lp, "/bin/"):
+	case os.Getenv("AI_SESSIONS_PLUGIN") != "",
+		strings.Contains(lp, "/plugins/") && strings.Contains(lp, "/bin/"),
+		// Linux IDEs keep plugins in ~/.local/share/JetBrains/<IDE>/<plugin>, no "plugins" dir
+		strings.Contains(lp, "/jetbrains/") && strings.Contains(lp, "/ai-sessions-dashboard/bin/"):
 		return kindPlugin
 	case strings.Contains(lp, "/cellar/ai-sessions-dashboard/"):
 		return kindBrew

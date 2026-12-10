@@ -50,7 +50,9 @@ public final class DashboardService implements Disposable {
             bin.toFile().setExecutable(true);
             GeneralCommandLine cmd = new GeneralCommandLine(bin.toString())
                     .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
-                    .withEnvironment("NO_BROWSER", "1");
+                    .withEnvironment("NO_BROWSER", "1")
+                    // the IDE updates the plugin: the page must not replace the binary itself
+                    .withEnvironment("AI_SESSIONS_PLUGIN", "1");
             StringBuilder log = new StringBuilder();
             handler = new OSProcessHandler(cmd);
             handler.addProcessListener(new ProcessListener() {

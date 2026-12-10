@@ -86,5 +86,11 @@
   <extensions defaultExtensionNs="com.intellij">
     <notificationGroup id="AI Sessions" displayType="BALLOON" />
     <toolWindow id="AI Sessions" anchor="bottom" icon="/icons/toolWindow.svg" factoryClass="arturfaizov.aisessions.DashboardToolWindowFactory" />
+    <!-- Remote Development / WSL (thin client): the backend forwards a tool window to the
+         client only in a mirror-like mode. An unknown id defaults to "disable" (no stripe
+         button), and "fallback" is reserved for windows the client implements natively.
+         "mirror" (what the bundled make/npm windows use) shows this window's backend Swing
+         UI on the client. The EP exists since 2026.2; older IDEs ignore it. -->
+    <toolWindowExtractorMode id="AI Sessions" mode="mirror" />
   </extensions>
 </idea-plugin>
