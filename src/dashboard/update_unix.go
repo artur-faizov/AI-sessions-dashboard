@@ -14,3 +14,6 @@ func execRestart(exe string) func() {
 		os.Exit(1) // exec failed: let the launcher start it again
 	}
 }
+
+// winInstallRestart is only used on Windows.
+func winInstallRestart(setup, exe string) func() { return execRestart(exe) }

@@ -20,7 +20,11 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.0</b></p>
+  <change-notes><![CDATA[<p><b>3.4.2</b></p>
+    <ul>
+      <li>Windows: in-app update now runs the installer (it was downloaded but never started)</li>
+    </ul>
+    <p><b>3.4.0</b></p>
     <ul>
       <li>Native "Sessions" tab, compact like the Herdr panel: window slider (5 min to 24 h) over a draggable
         3-day activity timeline, sessions grouped by project with subagents, red call bands and context size</li>

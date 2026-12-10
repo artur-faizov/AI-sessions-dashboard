@@ -328,15 +328,19 @@ func installUpdate(kind, exe, url string) (func(), error) {
 		}
 	case kindWinApp:
 		// the installer stops this process; run it once we are gone, then start the new exe
-		return func() {
-			cmd := exec.Command("cmd", "/c", "start", "", "/b", "cmd", "/c",
-				`timeout /t 1 /nobreak >nul & "`+p+`" /S & start "" "`+exe+`"`)
-			cmd.Env = restartEnv()
-			cmd.Start()
-			os.Exit(0)
-		}, nil
+		return winInstallRestart(p, exe), nil
 	}
 	return execRestart(exe), nil
+}
+
+// winInstallScript is what cmd.exe runs after a Windows update: wait for
+// this process to exit, install silently, start the new exe. It goes to
+// cmd.exe as a raw command line (see winInstallRestart): Go's argument
+// quoting writes inner quotes as \", which cmd.exe does not understand, so
+// the installer never ran. ping, not timeout: timeout quits at once when
+// there is no console ("Input redirection is not supported").
+func winInstallScript(setup, exe string) string {
+	return `ping -n 2 127.0.0.1 >nul & "` + setup + `" /S & start "" "` + exe + `"`
 }
 
 // pendingRestart returns the restart an installed update left for Run.
