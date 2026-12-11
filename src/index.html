@@ -14,8 +14,67 @@
             --acc: #7aa2f7;
             --user: #9ece6a;
             --sub: #e0af68;
+            /* surfaces */
+            --hdr: #232834;
+            --hdr-bd: #3a4258;
+            --panel: #1b1f27;
+            --ctl: #1d2026;
+            --ctl2: #232730;
+            --pop: #262b36;
+            --pop-hi: #323948;
+            --edge: #3d4455;
+            --rowline: #1f2229;
+            --pre: #1a1d22;
+            --pre2: #14171d;
+            --heredoc-bg: #1c2230;
+            --heredoc-fg: #c8d3f5;
+            --tab: #2a2f38;
+            --tab-hi: #343a45;
+            --grid-a: rgba(255, 255, 255, .05);
+            --grid-b: rgba(255, 255, 255, .035);
+            --grid-c: rgba(255, 255, 255, .22);
+            /* status text */
+            --ok: #9ece6a;
+            --bad: #f7768e;
+            --star: #f5c518;
+            --violet: rgb(187, 154, 247);
             /* "start context too big" hazard stripe */
-            --hazard: repeating-linear-gradient(45deg, #ff9e1a 0 4px, #ffd400 4px 8px)
+            --hazard: repeating-linear-gradient(45deg, #ff9e1a 0 4px, #ffd400 4px 8px);
+            color-scheme: dark
+        }
+
+        /* muted light: grey-blue paper, no pure white */
+        :root[data-theme=light] {
+            --bg: #d9dde3;
+            --fg: #2a3038;
+            --dim: #5d6672;
+            --line: #bec5cf;
+            --acc: #3f6fc4;
+            --user: #3d7f30;
+            --sub: #9c6416;
+            --hdr: #e6e9ed;
+            --hdr-bd: #c3c9d2;
+            --panel: #e3e6ea;
+            --ctl: #eceef1;
+            --ctl2: #d5dae1;
+            --pop: #d3d9e1;
+            --pop-hi: #c8d1dd;
+            --edge: #b3bcc8;
+            --rowline: #d0d5dc;
+            --pre: #eceef1;
+            --pre2: #e8ebee;
+            --heredoc-bg: #dde4ef;
+            --heredoc-fg: #2b3a5e;
+            --tab: #d6dbe2;
+            --tab-hi: #ccd2da;
+            --grid-a: rgba(0, 0, 0, .07);
+            --grid-b: rgba(0, 0, 0, .035);
+            --grid-c: rgba(0, 0, 0, .25);
+            --ok: #3d7f30;
+            --bad: #b8394f;
+            --star: #b8860b;
+            --violet: #6e4fb0;
+            color-scheme: light
         }
 
         * {
@@ -45,8 +104,8 @@
         header {
             position: sticky;
             top: 0;
-            background: #232834;
-            border: 1px solid #3a4258;
+            background: var(--hdr);
+            border: 1px solid var(--hdr-bd);
             border-radius: 14px;
             margin: 8px 10px 4px;
             box-shadow: 0 2px 10px rgba(0, 0, 0, .45);
@@ -111,8 +170,8 @@
         #updbtn {
             flex: none;
             margin-left: 6px;
-            color: #9ece6a;
-            border-color: #9ece6a
+            color: var(--ok);
+            border-color: var(--ok)
         }
 
         .ver {
@@ -135,17 +194,13 @@
             font-size: 12px
         }
 
-        .alertgrp {
-            display: inline-flex;
-            gap: 4px;
-            align-items: center;
-            border: 1px solid var(--line);
-            border-radius: 7px;
-            padding: 2px 2px 2px 8px
+        /* the browser blocked the alert sound until the first click */
+        #sndchk.blocked {
+            color: var(--sub)
         }
 
         .dbcustom {
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -206,11 +261,11 @@
         }
 
         .dbstat.ok {
-            color: #9ece6a
+            color: var(--ok)
         }
 
         .dbstat.bad {
-            color: #f7768e
+            color: var(--bad)
         }
 
         .dbon {
@@ -227,12 +282,12 @@
         }
 
         .dbwrap.missing .dbcustom {
-            border-color: #f7768e;
-            box-shadow: 0 0 0 1px #f7768e
+            border-color: var(--bad);
+            box-shadow: 0 0 0 1px var(--bad)
         }
 
         .fbtn {
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             color: var(--fg);
             border-radius: 6px;
@@ -258,7 +313,7 @@
         }
 
         .rbtn {
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             color: var(--dim);
             border-radius: 6px;
@@ -273,6 +328,20 @@
             user-select: none
         }
 
+        /* theme button shows the theme a click switches to */
+        #themebtn .moon, :root[data-theme=light] #themebtn .sun {
+            display: none
+        }
+
+        :root[data-theme=light] #themebtn .moon {
+            display: block
+        }
+
+        /* polls every 2 s on its own; the button stays in the DOM for load() */
+        #refresh[hidden] {
+            display: none
+        }
+
         .ricon {
             width: 13px;
             height: 13px;
@@ -285,15 +354,15 @@
         }
 
         .offline {
-            color: #f7768e;
+            color: var(--bad);
             font-size: 12px;
             margin-right: 6px;
             white-space: nowrap
         }
 
         .rbtn.down {
-            color: #f7768e;
-            border-color: #f7768e
+            color: var(--bad);
+            border-color: var(--bad)
         }
 
         body.offline #tree, body.offline #detail {
@@ -304,22 +373,6 @@
         .rbtn.busy {
             color: var(--acc);
             border-color: var(--acc)
-        }
-
-        .rbtn.off .ricon .on, .rbtn:not(.off) .ricon .off {
-            display: none
-        }
-
-        .rbtn.off {
-            opacity: .55
-        }
-
-        .rbtn.blocked {
-            --attn: 224, 175, 104;
-            color: #e0af68;
-            border-color: #e0af68;
-            position: relative;
-            isolation: isolate
         }
 
         .langsw {
@@ -335,7 +388,7 @@
             padding: 3px 8px;
             cursor: pointer;
             color: var(--dim);
-            background: #1d2026
+            background: var(--ctl)
         }
 
         .langsw span:hover {
@@ -344,7 +397,7 @@
 
         .langsw span.on {
             color: var(--acc);
-            background: #232730;
+            background: var(--ctl2);
             font-weight: 600
         }
 
@@ -354,7 +407,7 @@
         }
 
         #sndsel {
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -430,7 +483,7 @@
         }
 
         .gearmenu input[type=number] {
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             color: var(--fg);
             border-radius: 6px;
@@ -520,7 +573,7 @@
         }
 
         .hlbox input[type=number] {
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             color: var(--fg);
             border-radius: 6px;
@@ -553,7 +606,7 @@
         .hlstartbox {
             margin-left: 0;
             padding-left: 12px;
-            border-left: 1px solid #3a3e46
+            border-left: 1px solid var(--edge)
         }
 
         .hlsq.start {
@@ -627,7 +680,7 @@
             display: block;
             margin-top: 6px;
             font-size: 12px;
-            color: var(--fg)
+            color: #e6e6e6
         }
 
         .hlbox input[type=number]:focus {
@@ -667,13 +720,13 @@
         }
 
         .favbox .fstar {
-            color: #8b9099;
+            color: var(--dim);
             font-size: 15px;
             line-height: 1
         }
 
         .favbox:hover .fstar, .favbox.on .fstar {
-            color: #f5c518
+            color: var(--star)
         }
 
         .node.warn {
@@ -719,8 +772,7 @@
         }
 
         /* the tint + left bar live on a ::before overlay */
-        .node.attn::before,
-        .rbtn.blocked::before {
+        .node.attn::before {
             content: '';
             position: absolute;
             inset: 0;
@@ -729,20 +781,6 @@
             border-radius: inherit;
             background: rgba(var(--attn), .34);
             box-shadow: inset 3px 0 0 rgb(var(--attn));
-        }
-
-        /* finite: an infinite blink keeps the software compositor at 60fps */
-        .rbtn.blocked::before {
-            animation: attnblink 1.2s ease-in-out 5
-        }
-
-        @keyframes attnblink {
-            0%, 100% {
-                opacity: .25
-            }
-            50% {
-                opacity: 1
-            }
         }
 
         table.calls tbody tr.warn {
@@ -881,7 +919,7 @@
         }
 
         .node:hover {
-            background: #1d2026
+            background: var(--ctl)
         }
 
         .chkcol {
@@ -906,7 +944,7 @@
         }
 
         .tgl.on {
-            border: 1px solid #3a3f4a;
+            border: 1px solid var(--edge);
             cursor: pointer
         }
 
@@ -922,15 +960,15 @@
             cursor: pointer;
             user-select: none;
             line-height: 1;
-            color: #8b9099
+            color: var(--dim)
         }
 
         .node .star:hover {
-            color: #f5c518
+            color: var(--star)
         }
 
         .node .star.on {
-            color: #f5c518
+            color: var(--star)
         }
 
         .hcol {
@@ -1044,7 +1082,7 @@
             flex: 1 1 150px;
             min-width: 120px;
             height: 32px;
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             border-radius: 6px;
             overflow: hidden;
@@ -1072,7 +1110,7 @@
             position: absolute;
             top: 0;
             bottom: 0;
-            border-left: 1px solid rgba(255, 255, 255, .05);
+            border-left: 1px solid var(--grid-a);
             color: var(--dim);
             font-size: 10px;
             line-height: 12px;
@@ -1084,11 +1122,11 @@
         }
 
         #spandays > .we {
-            background: rgba(255, 255, 255, .035)
+            background: var(--grid-b)
         }
 
         #spandays > .mon {
-            border-left-color: rgba(255, 255, 255, .22);
+            border-left-color: var(--grid-c);
             color: var(--fg)
         }
 
@@ -1204,7 +1242,7 @@
             min-width: 0;
             font: inherit;
             color: var(--fg);
-            background: #14161a;
+            background: var(--bg);
             border: 1px solid var(--line);
             border-radius: 4px;
             padding: 0 4px
@@ -1222,7 +1260,7 @@
             font-size: 11px;
             padding: 1px 7px;
             border-radius: 10px;
-            background: #232730;
+            background: var(--ctl2);
             color: var(--dim);
             white-space: nowrap
         }
@@ -1292,7 +1330,7 @@
             width: 20px;
             height: 5px;
             border-radius: 3px;
-            background: #232730;
+            background: var(--ctl2);
             vertical-align: middle;
             overflow: hidden;
             flex: none
@@ -1328,7 +1366,7 @@
             gap: 8px 16px;
             padding: 10px 18px 6px;
             margin: 6px 10px 6px 10px;
-            background: #1b1f27;
+            background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 10px
         }
@@ -1337,7 +1375,7 @@
             box-sizing: border-box;
             height: 28px;
             width: 110px;
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -1382,7 +1420,7 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -1402,7 +1440,7 @@
             min-width: 100%;
             max-height: 320px;
             overflow: auto;
-            background: #262b36;
+            background: var(--pop);
             border: 1px solid var(--line);
             border-radius: 6px;
             padding: 4px 0;
@@ -1417,7 +1455,7 @@
             box-sizing: border-box;
             width: calc(100% - 16px);
             margin: 2px 8px 4px;
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -1446,7 +1484,7 @@
         }
 
         .projmenu label:hover {
-            background: #323948
+            background: var(--pop-hi)
         }
 
         .treehead + .treehead {
@@ -1461,6 +1499,10 @@
             margin: 0
         }
 
+        .treehead #expbtn {
+            margin-left: auto
+        }
+
         .ptitle {
             font-size: 20px;
             font-weight: 700;
@@ -1471,13 +1513,13 @@
             position: sticky;
             top: 0;
             z-index: 2;
-            background: #262b36;
+            background: var(--pop);
             display: flex;
             gap: 10px;
             align-items: baseline;
             padding: 7px 4px;
             margin-bottom: 6px;
-            border: 2px solid #3d4455;
+            border: 2px solid var(--edge);
             border-radius: 8px;
             box-shadow: 0 4px 8px rgba(0, 0, 0, .35)
         }
@@ -1543,7 +1585,7 @@
         pre.prompt {
             white-space: pre-wrap;
             word-break: break-word;
-            background: #1a1d22;
+            background: var(--pre);
             border: 1px solid var(--line);
             border-radius: 8px;
             padding: 12px;
@@ -1601,7 +1643,7 @@
 
         table.calls td {
             padding: 3px 6px;
-            border-bottom: 1px solid #1f2229
+            border-bottom: 1px solid var(--rowline)
         }
 
         .ctxsize {
@@ -1628,13 +1670,13 @@
         }
 
         table.calls tbody tr:hover {
-            background: #1d2026
+            background: var(--ctl)
         }
 
         .dchart {
             margin: 0 10px 8px;
             padding: 6px 10px 4px;
-            background: #1b1f27;
+            background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 10px;
             font-size: 11px;
@@ -1694,7 +1736,7 @@
             min-width: 2px;
             min-height: 1px;
             box-sizing: border-box;
-            border: 1px solid #0f1217;
+            border: 1px solid var(--panel);
             border-radius: 1px 1px 0 0
         }
 
@@ -1752,7 +1794,7 @@
             height: 14px;
             border-radius: 4px;
             overflow: hidden;
-            background: #1b1f27
+            background: var(--panel)
         }
 
         .tstab {
@@ -1762,7 +1804,7 @@
             height: 12px;
             line-height: 0;
             align-items: center;
-            background: #2a2f38;
+            background: var(--tab);
             border-radius: 4px;
             color: var(--dim);
             cursor: pointer
@@ -1770,7 +1812,7 @@
 
         .tstab:hover {
             color: var(--fg);
-            background: #343a45
+            background: var(--tab-hi)
         }
 
         .tsplit .tslegs {
@@ -1900,7 +1942,7 @@
             height: 6px;
             margin-right: 6px;
             border-radius: 3px;
-            background: #232730;
+            background: var(--ctl2);
             vertical-align: middle;
             overflow: hidden
         }
@@ -1959,7 +2001,7 @@
             max-height: 80vh;
             overflow: hidden;
             white-space: pre-wrap;
-            background: #14171d;
+            background: var(--pre2);
             border: 1px solid var(--line);
             border-radius: 6px;
             font-size: 12px
@@ -1972,7 +2014,7 @@
             overflow: auto;
             white-space: pre-wrap;
             word-break: break-word;
-            background: #14171d;
+            background: var(--pre2);
             border: 1px solid var(--line);
             border-radius: 6px;
             font-size: 12px
@@ -1994,10 +2036,10 @@
             display: block;
             margin: 4px 0 4px 12px;
             padding: 6px 10px;
-            background: #1c2230;
+            background: var(--heredoc-bg);
             border-left: 3px solid var(--acc);
             border-radius: 4px;
-            color: #c8d3f5
+            color: var(--heredoc-fg)
         }
 
         .segpre .heredoc[data-prog]::before, .tblock pre.prompt .heredoc[data-prog]::before {
@@ -2081,7 +2123,7 @@
 
         .ovl-row input[type=text] {
             flex: 1;
-            background: #1d2026;
+            background: var(--ctl);
             color: var(--fg);
             border: 1px solid var(--line);
             border-radius: 6px;
@@ -2107,7 +2149,7 @@
         }
 
         .ovl-item:hover {
-            background: #1d2026
+            background: var(--ctl)
         }
 
         .ovl-item .sub {
@@ -2123,7 +2165,7 @@
         }
 
         .ovl-msg.err {
-            color: #f7768e
+            color: var(--bad)
         }
 
         #modal {
@@ -2328,7 +2370,7 @@
             padding: 3px;
             font: inherit;
             color: var(--fg);
-            background: #1b1f27;
+            background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 10px;
             cursor: pointer;
@@ -2357,7 +2399,7 @@
             width: 100%;
             height: 100%;
             border-radius: 7px;
-            background: #1b1f27
+            background: var(--panel)
         }
 
         .ctxtcap {
@@ -2509,7 +2551,7 @@
         }
 
         .ctxcaperr {
-            color: #f7768e
+            color: var(--bad)
         }
 
 
@@ -2519,7 +2561,7 @@
         }
 
         .tblock.reply .lbl {
-            color: rgb(187, 154, 247)
+            color: var(--violet)
         }
 
         .calls-legend {
@@ -2673,7 +2715,7 @@
         }
 
         .finputs input {
-            background: #1d2026;
+            background: var(--ctl);
             border: 1px solid var(--line);
             color: var(--fg);
             border-radius: 6px;
@@ -2739,7 +2781,7 @@
             margin: 0;
             padding: 10px 18px 6px;
             margin: 6px 10px 6px 10px;
-            background: #1b1f27;
+            background: var(--panel);
             border: 1px solid var(--line);
             border-radius: 10px;
             white-space: nowrap
@@ -2767,9 +2809,9 @@
             position: sticky;
             top: var(--dstick, 0px);
             z-index: 1;
-            background: #262b36;
-            border-top: 2px solid #3d4455;
-            border-bottom: 2px solid #3d4455;
+            background: var(--pop);
+            border-top: 2px solid var(--edge);
+            border-bottom: 2px solid var(--edge);
             box-shadow: 0 4px 8px rgba(0, 0, 0, .35);
             padding: 0 6px;
             line-height: 32px;
@@ -2777,12 +2819,12 @@
         }
 
         table.calls thead th:first-child {
-            border-left: 2px solid #3d4455;
+            border-left: 2px solid var(--edge);
             border-radius: 8px 0 0 8px
         }
 
         table.calls thead th:last-child {
-            border-right: 2px solid #3d4455;
+            border-right: 2px solid var(--edge);
             border-radius: 0 8px 8px 0
         }
 
@@ -2812,6 +2854,18 @@
             }
         }
     </style>
+    <script>
+        // colour theme: 'auto' follows the OS, else 'light' / 'dark'; applied before the first paint
+        function aisdTheme() {
+            let t = 'auto';
+            try { t = localStorage.getItem('theme') || 'auto'; } catch (e) { /* storage unavailable */ }
+            const light = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+            document.documentElement.dataset.theme = light ? 'light' : 'dark';
+            return t;
+        }
+        aisdTheme();
+        matchMedia('(prefers-color-scheme: light)').addEventListener('change', aisdTheme);
+    </script>
 </head>
 <body>
 <!-- AI agents: this page is a JS app, its data is a JSON API. Read GET /api/help (markdown) for every endpoint and how to find a session or subagent by id. -->
@@ -2830,11 +2884,13 @@
 <header>
     <span id="version" class="ver" title="dashboard version">v{{VERSION}}</span><button type="button" class="fbtn" id="updbtn" hidden></button>
     <div class="hgrp center" id="grp-hl"><label class="hlbox" id="hlbox" title="rows with context above these values (in k tokens) are highlighted: warn — yellow, crit — red"><span id="hllabel">context size</span><i class="hlsq warn"></i><input type="number" id="hlwarn" value="100" min="0" title="warning threshold: rows with context above this value (in k tokens) are highlighted yellow"><span class="hlk">k</span><i class="hlsq crit"></i><input type="number" id="hlcrit" value="120" min="0" title="critical threshold: rows with context above this value (in k tokens) are highlighted red"><span class="hlk">k</span></label><label class="hlbox hlstartbox" id="hlstartbox" title="start context: sessions whose first call's context exceeds this value (in k tokens) get an orange-yellow hazard stripe; empty or 0 turns it off"><i class="hlsq start"></i><span id="hlstartlabel">start context</span><input type="number" id="hlstart" value="50" min="0" title="start context: sessions whose first call's context exceeds this value (in k tokens) get an orange-yellow hazard stripe; empty or 0 turns it off"><span class="hlk">k</span></label></div>
-    <div class="hgrp right" id="grp-meta"><span class="alertgrp"><span id="alertlabel" class="dblabel">alerts:</span><button class="rbtn" id="sndbtn"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path class="on" d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path class="off" d="M11 6l4 4M15 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button class="rbtn" id="blinkbtn"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><path class="on" d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path class="off" d="M2 14L14 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></span><button class="fbtn" id="expbtn" onclick="expOpen()"></button><span class="gearwrap"><button class="rbtn" id="gearbtn" title="settings"><svg class="ricon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="gearmenu" id="gearmenu" hidden>
+    <div class="hgrp right" id="grp-meta"><span class="gearwrap"><button class="rbtn" id="gearbtn" title="settings"><svg class="ricon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="gearmenu" id="gearmenu" hidden>
         <div class="mcol">
         <div class="grow"><span id="langsw" class="langsw" title="Language"></span></div>
         <div class="grow"><label class="fchip" id="updchk"><input type="checkbox" id="updon"><span id="updonlbl">check for updates</span></label></div>
-        <div class="sect" id="gearsound">alert sound</div>
+        <div class="sect" id="gearsound">alerts</div>
+        <div class="grow"><label class="fchip" id="sndchk"><input type="checkbox" id="sndbtn"><span id="sndonlbl">sound</span></label></div>
+        <div class="grow"><label class="fchip" id="blinkchk"><input type="checkbox" id="blinkbtn"><span id="blinkonlbl">highlight sessions that need you</span></label></div>
         <div class="grow"><select id="sndsel"></select><button class="fbtn" id="sndplay">▶</button></div>
         <div class="grow"><span id="sndvollbl" class="sndcap">volume</span><input type="range" id="sndvol" min="5" max="100" step="5"><span id="sndvolv" class="sndcap"></span></div>
         <div class="sect" id="gearstats">statistics</div>
@@ -2859,10 +2915,10 @@
         <div class="dbsrcs" id="dbsrcs"></div>
         </div>
     </div></span>
-    <span id="offline" class="offline" hidden></span><button class="rbtn" id="refresh" title="auto-refresh in 5s · click to refresh now"><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">5</span></button></div></header>
+    <span id="offline" class="offline" hidden></span><button class="rbtn" id="refresh" hidden><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">2</span></button><button class="rbtn" id="themebtn"><svg class="ricon moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.3A6 6 0 0 1 5.7 2.4a6 6 0 1 0 7.9 7.9z" fill="currentColor"/></svg><svg class="ricon sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M3 13l1.3-1.3M11.7 4.3L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div></header>
 <main>
     <div id="treepane">
-        <div class="treehead"><div class="ptitle" id="treetitle"></div></div>
+        <div class="treehead"><div class="ptitle" id="treetitle"></div><button class="fbtn" id="expbtn" onclick="expOpen()"></button></div>
         <div class="treehead" id="filterpanel"><div class="hgrp center" id="grp-filter"><span id="fbymark">filter by</span>
         <input type="text" class="namesel" id="namesel" autocomplete="off">
         <span class="projwrap"><input type="checkbox" id="projon" checked><span class="projdd" id="projdd"><button type="button" id="projbtn"></button><div class="projmenu" id="projmenu"><input type="text" id="projsearch" autocomplete="off"><div id="projlist"></div></div></span></span>
@@ -2941,7 +2997,7 @@
     // config dir (/api/settings) and inlines it above; it runs before any other
     // script, so the code below reads it from localStorage as before.
     (function () {
-        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang'];
+        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang', 'theme'];
         const synced = k => SYNC_KEYS.includes(k) || k.startsWith('db.path');
         let ls, srv;
         try { ls = window.localStorage; ls.length; } catch (e) { return; }
@@ -4987,7 +5043,7 @@
         if (!CALLS.length) return '';
         const c = CALLS[0], raw = START_CTX.get(c.mid), j = raw ? startOnly(raw) : null, groups = j ? ctxGroups(j) : [], tot = j ? j.ctx : c.ctx;
         const pie = groups.length ? ctxPie(groups, Math.max(1, j.ctx || c.ctx), ctxKindName, true)
-            : `<svg class="ctxpie mini" viewBox="0 0 200 200"><circle cx="100" cy="100" r="90" fill="#3a3e46"/></svg>`;
+            : `<svg class="ctxpie mini" viewBox="0 0 200 200"><circle cx="100" cy="100" r="90" style="fill: var(--edge)"/></svg>`;
         const over = startOver(tot), tip = tr('start.tile.tip');
         return `<button class="ctxtile${over ? ' start' : ''}" onclick="ctxCall(0)"${over ? startAlarm(tot, tip) : ` title="${esc(tip)}"`}><span class="ctxtin"><span class="ctxtcap">${tr('start.cap')}</span><span class="ctxtpie">${pie}<b class="ctxtot">${fmt(tot)}</b></span></span></button>`;
     }
@@ -5838,7 +5894,9 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     });
     document.querySelector('#refresh').addEventListener('click', load);
 
-    let refreshLeft = 5;
+    // a poll costs ~5 ms on the server (transcripts are tailed, not re-read) and ~10 ms here
+    const REFRESH_SEC = 2;
+    let refreshLeft = REFRESH_SEC;
 
     function refreshLabel() {
         const b = document.querySelector('#refresh');
@@ -5859,6 +5917,18 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             }
         }));
     }
+
+    function themeBtnTitle() {
+        const light = document.documentElement.dataset.theme === 'light';
+        document.querySelector('#themebtn').title = tr(light ? 'theme.to.dark' : 'theme.to.light');
+    }
+
+    document.querySelector('#themebtn').addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        try { localStorage.setItem('theme', next); } catch (e) { /* storage unavailable */ }
+        aisdTheme();
+        themeBtnTitle();
+    });
 
     function applyLangStatic() {
         document.documentElement.lang = I18N.curLang();
@@ -5918,6 +5988,8 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         syncAlertBtns();
         buildSoundPicker();
         buildLangSwitcher();
+        aisdTheme();
+        themeBtnTitle();
         syncUpd();
     }
 
@@ -6000,6 +6072,8 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     }
 
     function refreshTick() {
+        // a slow server must not stack polls: wait for the one in flight
+        if (document.querySelector('#refresh').classList.contains('busy')) return;
         if (--refreshLeft <= 0) return load();
         refreshLabel();
     }
@@ -6258,12 +6332,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
 
     function syncAlertBtns() {
         const sb = document.querySelector('#sndbtn'), bb = document.querySelector('#blinkbtn');
-        sb.classList.toggle('off', !ALERT.sound);
-        sb.classList.toggle('blocked', sndBlocked && ALERT.sound);
-        bb.classList.toggle('off', !ALERT.blink);
-        sb.title = sndBlocked && ALERT.sound ? tr('alert.sound.blocked') : tr(ALERT.sound ? 'alert.sound.on' : 'alert.sound.off');
-        bb.title = tr(ALERT.blink ? 'alert.blink.on' : 'alert.blink.off');
-        document.querySelector('#alertlabel').textContent = tr('alert.label');
+        sb.checked = ALERT.sound;
+        bb.checked = ALERT.blink;
+        const sl = document.querySelector('#sndchk'), bl = document.querySelector('#blinkchk');
+        sl.classList.toggle('blocked', sndBlocked && ALERT.sound);
+        sl.title = sndBlocked && ALERT.sound ? tr('alert.sound.blocked') : tr(ALERT.sound ? 'alert.sound.on' : 'alert.sound.off');
+        bl.title = tr(ALERT.blink ? 'alert.blink.on' : 'alert.blink.off');
+        document.querySelector('#sndonlbl').textContent = tr('alert.sound.lbl');
+        document.querySelector('#blinkonlbl').textContent = tr('alert.blink.lbl');
     }
 
     // buildSoundPicker: the settings' sound list and volume; rebuilt on language change only,
@@ -6280,7 +6356,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         document.querySelector('#sndvolv').textContent = ALERT.vol + '%';
     }
 
-    document.querySelector('#sndbtn').addEventListener('click', () => {
+    document.querySelector('#sndbtn').addEventListener('change', () => {
         ALERT.sound = !ALERT.sound;
         saveAlerts();
         syncAlertBtns();
@@ -6298,7 +6374,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         saveAlerts();
     });
     document.querySelector('#sndvol').addEventListener('change', () => playAlert('ask'));
-    document.querySelector('#blinkbtn').addEventListener('click', () => {
+    document.querySelector('#blinkbtn').addEventListener('change', () => {
         ALERT.blink = !ALERT.blink;
         saveAlerts();
         syncAlertBtns();
@@ -6331,7 +6407,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     async function load() {
         const sp = document.querySelector('#refresh');
         sp.classList.add('busy');
-        refreshLeft = 5;
+        refreshLeft = REFRESH_SEC;
         refreshLabel();
         try {
             const need = beatsNeed();
