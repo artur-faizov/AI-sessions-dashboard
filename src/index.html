@@ -2337,18 +2337,66 @@
         .ctxtin {
             position: relative;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 2px;
             width: 100%;
             height: 100%;
             border-radius: 7px;
             background: #1b1f27
         }
 
+        .ctxtcap {
+            padding-top: 3px;
+            font-size: 10px;
+            font-weight: 600;
+            line-height: 1.1;
+            letter-spacing: .03em;
+            text-transform: uppercase;
+            text-align: center;
+            color: var(--dim)
+        }
+
+        .ctxtile:hover .ctxtcap {
+            color: var(--fg)
+        }
+
+        .ctxtpie {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 0;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center
+        }
+
         .ctxpie.mini {
             width: 88%;
             height: 88%;
+            max-height: 100%;
             pointer-events: none
+        }
+
+        .dchart .dtitle {
+            font-weight: 600;
+            color: var(--fg);
+            cursor: help
+        }
+
+        #modal.ctxmode .cnav {
+            display: none
+        }
+
+        .ctxwhat {
+            margin-bottom: 10px;
+            line-height: 1.45;
+            color: var(--dim)
+        }
+
+        .ctxwhat b {
+            color: var(--fg)
         }
 
         .ctxtot {
@@ -2368,8 +2416,8 @@
         }
 
         .segbar .ctxtile {
-            width: 72px;
-            height: 72px;
+            width: 92px;
+            height: 92px;
             margin-right: auto;
             align-self: center
         }
@@ -4927,11 +4975,11 @@
     // a click opens the composition. Striped when above HOT.start.
     function startTile() {
         if (!CALLS.length) return '';
-        const c = CALLS[0], j = START_CTX.get(c.mid), groups = j ? ctxGroups(j) : [];
+        const c = CALLS[0], raw = START_CTX.get(c.mid), j = raw ? startOnly(raw) : null, groups = j ? ctxGroups(j) : [], tot = j ? j.ctx : c.ctx;
         const pie = groups.length ? ctxPie(groups, Math.max(1, j.ctx || c.ctx), ctxKindName, true)
             : `<svg class="ctxpie mini" viewBox="0 0 200 200"><circle cx="100" cy="100" r="90" fill="#3a3e46"/></svg>`;
-        const over = startOver(c.ctx), tip = tr('start.tile.tip');
-        return `<button class="ctxtile${over ? ' start' : ''}" onclick="ctxCall(0)"${over ? startAlarm(c.ctx, tip) : ` title="${esc(tip)}"`}><span class="ctxtin">${pie}<b class="ctxtot">${fmt(c.ctx)}</b></span></button>`;
+        const over = startOver(tot), tip = tr('start.tile.tip');
+        return `<button class="ctxtile${over ? ' start' : ''}" onclick="ctxCall(0)"${over ? startAlarm(tot, tip) : ` title="${esc(tip)}"`}><span class="ctxtin"><span class="ctxtcap">${tr('start.cap')}</span><span class="ctxtpie">${pie}<b class="ctxtot">${fmt(tot)}</b></span></span></button>`;
     }
 
     // TILE_IN_CHART: callsCharts drew the tile next to the timeline, so the
@@ -5199,7 +5247,7 @@
             return `<span class="dbar ${x.kind}${x.long ? ' long' : ''}"${x.go ? ` data-go="1" onclick="chartGo('${esc(x.go)}')"` : ''} style="left:${x.left.toFixed(3)}%;width:${x.w.toFixed(3)}%;height:${x.long ? 100 : Math.max(2, d / mD * 100).toFixed(1)}%" data-tip="${esc(tip)}">${x.long ? durRound(d) : ''}</span>`;
         }).join('');
         const leg = k => `<span class="dleg${CHART_ON[k] ? '' : ' off'}" onclick="chartToggle('${k}', event)"><i class="dsq ${k}"></i>${chartLabel(k)}</span>`;
-        return `<div class="dchart${CHART_FULL ? ' full' : ''}"><div class="dax"><span class="dlegs">${CHART_KINDS.map(leg).join('')}</span><span class="dtools">max ${dur(mD)}<button class="dzoom" ${CHART_FULL ? '' : 'disabled'} onclick="chartFull(false, event)" title="${tr('calls.chart.zoomout')}">${zoomIc(false)}</button><button class="dzoom" ${CHART_FULL ? 'disabled' : ''} onclick="chartFull(true, event)" title="${tr('calls.chart.zoomin')}">${zoomIc(true)}</button></span></div>
+        return `<div class="dchart${CHART_FULL ? ' full' : ''}"><div class="dax"><span class="dlegs"><span class="dtitle" title="${esc(tr('calls.chart.title.tip'))}">${tr('calls.chart.title')}</span>${CHART_KINDS.map(leg).join('')}</span><span class="dtools">max ${dur(mD)}<button class="dzoom" ${CHART_FULL ? '' : 'disabled'} onclick="chartFull(false, event)" title="${tr('calls.chart.zoomout')}">${zoomIc(false)}</button><button class="dzoom" ${CHART_FULL ? 'disabled' : ''} onclick="chartFull(true, event)" title="${tr('calls.chart.zoomin')}">${zoomIc(true)}</button></span></div>
   <div class="dplot">${bars}</div>
   <div class="dax"><span>${when(t0)}</span><span>${when(t1)}</span></div></div>`;
     }
@@ -5282,9 +5330,15 @@
 
     let curCall = -1;
 
+    // CTX_MODAL: the modal shows the start-context window, not a call.
+    let CTX_MODAL = false;
+
     function modalClose() {
         curCall = -1;
-        document.querySelector('#modal').hidden = true;
+        CTX_MODAL = false;
+        const m = document.querySelector('#modal');
+        m.hidden = true;
+        m.classList.remove('ctxmode');
     }
 
     function callPick(mid) {
@@ -5293,7 +5347,7 @@
     }
 
     function callNav(d) {
-        if (!VISIBLE.length) return;
+        if (CTX_MODAL || !VISIBLE.length) return;
         let p = VISIBLE.indexOf(curCall);
         if (p < 0) return showCall(d > 0 ? VISIBLE[0] : VISIBLE[VISIBLE.length - 1]);
         const np = p + d;
@@ -5311,6 +5365,8 @@
         const c = CALLS[idx];
         if (!c) return;
         curCall = idx;
+        CTX_MODAL = false;
+        document.querySelector('#modal').classList.remove('ctxmode');
         const now = CALLS[CALLS.length - 1];
         const prev = CALLS[idx - 1];
         const d = prev ? c.ctx - prev.ctx : c.ctx;
@@ -5429,6 +5485,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         return `<div class="ctxcap"><div class="ctxcapline"><span>${what.join(' · ')}</span>${btn('ctxcapre', 'ctx.cap.again', '↻ ')}</div><div class="ctxnote">${tr('ctx.cap.hint')}</div><div id="ctxcapst"></div></div>`;
     }
 
+    // startOnly drops the user's own prompt from a composition: the start
+    // context is what the model got besides it. The total shrinks by the
+    // prompt's tokens.
+    function startOnly(j) {
+        const user = (j.items || []).filter(it => it.kind === 'user').reduce((a, it) => a + it.tokens, 0);
+        return {...j, ctx: Math.max(0, (j.ctx || 0) - user), items: (j.items || []).filter(it => it.kind !== 'user')};
+    }
+
     // ctxGroups sums the items of a composition by kind, largest first; a
     // group is inferred when none of its items was estimated from text.
     function ctxGroups(j) {
@@ -5443,6 +5507,9 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     }
 
     function renderCtx(j, idx) {
+        j = startOnly(j);
+        const head = CTX_MODAL && document.querySelector('#ctxhead');
+        if (head) head.innerHTML = tr('ctx.modal.head', {ctx: fmt(j.ctx)});
         const name = k => k === 'hidden' && j.capture ? tr('ctx.kind.hidden.cap') : ctxKindName(k);
         const groups = ctxGroups(j);
         const total = Math.max(1, j.ctx);
@@ -5450,20 +5517,30 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         const rows = groups.map((g, i) => {
             const sq = `<i class="dsq${g.inferred ? ' hatch' : ''}" style="background:${g.color}"></i>`;
             const items = g.items.slice().sort((a, b) => b.tokens - a.tokens).map(it => {
-                const head = `${esc(it.label || name(it.kind))} · <b>${fmt(it.tokens)}</b> · ${tr(it.est === 'inferred' ? 'ctx.est.inferred' : 'ctx.est.text')}`;
+                const head = `${esc(it.label || name(it.kind))} · <b>${fmt(it.tokens)}</b>${it.est === 'inferred' ? ' · ' + tr('ctx.est.inferred') : ''}`;
                 return it.text
                     ? `<details class="ctxitem"><summary>${head}</summary><pre class="prompt">${esc(it.text)}${it.cut ? '\n\n' + tr('trig.trunc') : ''}</pre></details>`
                     : `<div class="ctxitem">${head}</div>`;
             }).join('');
             return `<details class="ctxgrp" id="ctxgrp${i}"><summary>${sq}${esc(name(g.kind))} <b>${fmt(g.tokens)}</b> ${pct(g.tokens)}</summary>${items}</details>`;
         }).join('');
-        return `<div class="lbl">${tr('ctx.title', {ctx: fmt(j.ctx)})}</div>${ctxCapBlock(j, idx)}<div class="ctxwrap">${ctxPie(groups, total, name)}<div class="ctxlegs">${rows}</div></div><div class="ctxnote">${tr('ctx.note')}</div>`;
+        return `${CTX_MODAL ? '' : `<div class="lbl">${tr('ctx.title', {ctx: fmt(j.ctx)})}</div>`}${ctxCapBlock(j, idx)}<div class="ctxwrap">${ctxPie(groups, total, name)}<div class="ctxlegs">${rows}</div></div><div class="ctxnote">${tr('ctx.note')}</div>`;
     }
 
-    // ctxCall opens a call and its context composition at once.
+    // ctxCall opens the start-context window: what it is, the pie and its
+    // parts, without the call's request and reply (no call arrows either).
     async function ctxCall(idx) {
-        await showCall(idx);
-        ctxShow(idx);
+        const c = CALLS[idx];
+        if (!c) return;
+        curCall = idx;
+        CTX_MODAL = true;
+        const m = document.querySelector('#modal');
+        m.hidden = false;
+        m.classList.add('ctxmode');
+        const known = START_CTX.get(c.mid);
+        document.querySelector('#modal-head').innerHTML = `<span id="ctxhead">${tr('ctx.modal.head', {ctx: fmt(known ? startOnly(known).ctx : c.ctx)})}</span><button id="modal-close" onclick="modalClose()">✕</button>`;
+        document.querySelector('#modal-body').innerHTML = `<div class="ctxwhat">${tr('ctx.modal.what')}</div><div id="ccompbox"></div>`;
+        await ctxShow(idx);
     }
 
     async function ctxShow(idx) {

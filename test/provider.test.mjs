@@ -354,3 +354,30 @@ test('saved highlight thresholds without a start threshold get the default 50', 
     assert.equal(vm.runInContext('HOT.start', off), null, 'a cleared threshold stays off');
     assert.equal(off.els.get('#hlstart').value, '');
 });
+
+test('the start-context window has its own head and text, no call details, and leaves out the prompt', async () => {
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': []}});
+    await settle();
+    vm.runInContext("CALLS = [{mid: 'opencode:m1', n: 1, ctx: 100}];", ctx);
+    ctx.fetch = async () => ({ok: true, status: 200, json: async () => ({ctx: 100, capture: {time: 1, tool: 'opencode'}, capturable: true,
+        items: [{kind: 'user', tokens: 10, est: 'text', text: 'my secret prompt'}, {kind: 'tools', label: 'bash', tokens: 90, est: 'text'}]})});
+    await ctx.ctxCall(0);
+    await settle();
+    assert.ok(ctx.els.get('#modal-body').innerHTML.includes('ctx.modal.what'), 'explains what it is');
+    assert.ok(ctx.els.get('#modal-head').innerHTML.includes('ctx.modal.head'));
+    const box = ctx.els.get('#ccompbox').innerHTML;
+    assert.ok(!box.includes('my secret prompt') && !box.includes('ctx.kind.user'), 'no prompt in the breakdown');
+    assert.ok(!box.includes('class="lbl"'), 'no duplicate title');
+    assert.ok(box.includes('>bash · '));
+    assert.equal(vm.runInContext('CTX_MODAL', ctx), true);
+    ctx.modalClose();
+    assert.equal(vm.runInContext('CTX_MODAL', ctx), false);
+});
+
+test('startOnly subtracts the prompt from the total', async () => {
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': []}});
+    await settle();
+    const j = ctx.startOnly({ctx: 100, items: [{kind: 'user', tokens: 10}, {kind: 'system', tokens: 30}, {kind: 'hidden', tokens: 60}]});
+    assert.equal(j.ctx, 90);
+    assert.deepEqual(j.items.map(i => i.kind), ['system', 'hidden']);
+});
