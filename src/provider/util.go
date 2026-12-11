@@ -134,6 +134,15 @@ func WaitBeforeMS(calls []CallRec, i int) int64 {
 	return 0
 }
 
+// StartCtx is SessionNode.StartCtx for a session's own calls as SessionCalls
+// returns them: the ctx of the first one, 0 when there is none.
+func StartCtx(calls []CallRec) int64 {
+	if len(calls) == 0 {
+		return 0
+	}
+	return calls[0].Ctx
+}
+
 // ActiveDur is dur minus all human waiting periods found in calls, never below 0.
 func ActiveDur(dur int64, calls []CallRec) int64 {
 	for i := range calls {

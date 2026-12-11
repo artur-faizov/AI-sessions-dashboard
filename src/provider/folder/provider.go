@@ -157,22 +157,26 @@ func parse(path string) *File {
 	if json.Unmarshal(b, &f) != nil || f.Version != Version || f.Tree == nil {
 		return nil
 	}
-	relabel(f.Tree, f.Names)
+	relabel(f.Tree, f.Names, f.Sessions)
 	return &f
 }
 
 // relabel marks every node as imported and applies the exported local names
-// as titles.
-func relabel(n *provider.SessionNode, names map[string]string) {
+// as titles. StartCtx comes from the exported calls, so exports written before
+// the field existed get it too.
+func relabel(n *provider.SessionNode, names map[string]string, sessions map[string]*SessionData) {
 	n.Source = SourceName
 	if nm := names[n.ID]; nm != "" {
 		n.Title = nm
+	}
+	if d := sessions[n.ID]; d != nil && len(d.Calls) > 0 {
+		n.StartCtx = provider.StartCtx(d.Calls)
 	}
 	if n.Children == nil {
 		n.Children = []*provider.SessionNode{}
 	}
 	for _, k := range n.Children {
-		relabel(k, names)
+		relabel(k, names, sessions)
 	}
 }
 

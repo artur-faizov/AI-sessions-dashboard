@@ -295,6 +295,10 @@ The API guide for AI agents and scripts is `src/api.md`, served at `/api/help`
 the page points to it via `<link rel="help">`, a `Link` header and a hidden note.
 Keep it in sync when an endpoint changes. `GET /api/session/<id>` finds one
 session or subagent by qualified or bare id and returns `{session, path}`.
+Besides `maxctx` (largest call context), every tree node carries `startctx`: the `ctx`
+of the session's own first AI call (system prompt, tools, instructions… before the
+user's work), the same number as `calls[0].ctx` of `/api/calls/<id>`; omitted when
+unknown, never summed into `subtree`. Imported exports derive it from their stored calls.
 
 Token prices (Settings ⚙) are stored in `<user config dir>/ai-sessions-dashboard/prices.json`
 (`~/Library/Application Support/…` on macOS, `~/.config/…` on Linux, `%AppData%\…` on

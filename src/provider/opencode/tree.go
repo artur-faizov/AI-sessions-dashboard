@@ -161,6 +161,7 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache, vers map[str
 			return nil, err
 		}
 		n.MaxCtx = f.maxCtx
+		n.StartCtx = provider.StartCtx(f.calls)
 		n.Dur = provider.ActiveDur(n.Dur, f.calls)
 		keep[n.ID] = true
 		facts[n.ID] = f

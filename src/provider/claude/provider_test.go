@@ -1057,3 +1057,70 @@ func TestClaudePendingAPIRequestSegments(t *testing.T) {
 		t.Fatalf("spans left after the lines were written: %s", jdump(got))
 	}
 }
+
+// StartCtx is the ctx of the node's own first call, as /api/calls serves it,
+// and never comes from a subagent.
+func TestClaudeStartCtxMatchesFirstCall(t *testing.T) {
+	p := nestedAgentsFixture(t)
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"main": 10, "agent-a": 20, "agent-b": 50, "agent-c": 60, "agent-d": 70, "agent-f": 80}
+	var walk func(ns []*provider.SessionNode)
+	seen := 0
+	walk = func(ns []*provider.SessionNode) {
+		for _, n := range ns {
+			calls, err := p.SessionCalls(n.ID)
+			if err != nil || len(calls) == 0 {
+				t.Fatalf("calls of %s: %v %v", n.ID, calls, err)
+			}
+			if n.StartCtx != calls[0].Ctx || n.StartCtx != want[n.ID] {
+				t.Fatalf("%s startctx %d, calls[0].ctx %d, want %d", n.ID, n.StartCtx, calls[0].Ctx, want[n.ID])
+			}
+			seen++
+			walk(n.Children)
+		}
+	}
+	walk(roots)
+	if seen != len(want) {
+		t.Fatalf("checked %d nodes, want %d", seen, len(want))
+	}
+}
+
+// Newer transcripts record the thinking share of output_tokens; it is split
+// out as reasoning (out keeps the rest), and older lines without it stay 0.
+func TestClaudeThinkingTokensAsReasoning(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u1", "2026-09-03T13:28:27.679Z", "think hard"),
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-09-03T13:28:28.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":50,"output_tokens_details":{"thinking_tokens":42}}}}`,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-09-03T13:28:29.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":5,"output_tokens":7}}}`,
+		// a broken count larger than the output is capped at the output
+		`{"type":"assistant","uuid":"a3","timestamp":"2026-09-03T13:28:30.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":5,"output_tokens":3,"output_tokens_details":{"thinking_tokens":9}}}}`,
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]int64{{8, 42}, {7, 0}, {0, 3}}
+	if len(calls) != len(want) {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	for i, w := range want {
+		if calls[i].Out != w[0] || calls[i].Reason != w[1] {
+			t.Errorf("call %d out/reason = %d/%d, want %d/%d", i, calls[i].Out, calls[i].Reason, w[0], w[1])
+		}
+	}
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := findNode(roots, "s1")
+	if n == nil || n.Out != 15 || n.Reason != 45 {
+		t.Fatalf("node out/reason: %s", jdump(n))
+	}
+	if m := n.ByModel["m1"]; m == nil || m.Out != 15 || m.Reason != 45 {
+		t.Fatalf("by model: %s", jdump(n.ByModel))
+	}
+}

@@ -26,7 +26,10 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   `children` (subagents). Node fields: `id`, `parent`, `title`, `agent`,
   `model`, `dir` (project dir), `prov`, `created`/`updated` (ms epoch),
   `active`, `state` (`busy`|`ask`|`perm`|`idle`, live sessions only), `dur`,
-  tokens `in`/`out`/`reason`/`cr` (cache read)/`cw` (cache write), `maxctx`,
+  tokens `in`/`out`/`reason`/`cr` (cache read)/`cw` (cache write), `maxctx`
+  (largest call context), `startctx` (context of the session's own first AI
+  call = `calls[0].ctx` of `/api/calls/<id>`: system prompt, tools,
+  instructions; omitted when unknown, not summed into `subtree`),
   `subtree` (token sums over the node and descendants), `bymodel`,
   `beats` ([start,end] ms of each AI call; from `?beats=` on, default the
   last ~day), `source`. Requests within a second of each other share one

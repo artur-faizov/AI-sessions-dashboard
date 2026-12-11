@@ -4,6 +4,9 @@ package provider
 // order on the wire; Source must stay last. Prov is set by the dashboard shell
 // when it merges every provider's tree: the provider that serves the node (its
 // ID is then qualified as "<prov>:<own id>"); providers leave it empty.
+// StartCtx is the ctx of the session's own first AI call, the same value as
+// calls[0].ctx of /api/calls/<id> (system prompt, tools, instructions… before
+// the user's work); never summed into Subtree, 0 when unknown.
 type SessionNode struct {
 	ID       string                  `json:"id"`
 	Parent   any                     `json:"parent"`
@@ -12,6 +15,7 @@ type SessionNode struct {
 	Model    any                     `json:"model"`
 	Dir      string                  `json:"dir"`
 	MaxCtx   int64                   `json:"maxctx"`
+	StartCtx int64                   `json:"startctx,omitempty"`
 	In       int64                   `json:"in"`
 	Out      int64                   `json:"out"`
 	Reason   int64                   `json:"reason"`

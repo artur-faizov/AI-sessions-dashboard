@@ -78,7 +78,9 @@ func setTokens(n *provider.SessionNode, t nodeTokens) {
 func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNode {
 	locked := hasLock(s.dir)
 	root := s.rootNode(nowMS, locked)
-	root.Dur = provider.ActiveDur(root.Dur, s.calls("", td))
+	rootCalls := s.calls("", td)
+	root.Dur = provider.ActiveDur(root.Dur, rootCalls)
+	root.StartCtx = provider.StartCtx(rootCalls)
 	rootTokens := s.nodeTokens("", td)
 	setTokens(root, rootTokens)
 
@@ -86,6 +88,7 @@ func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNo
 	for _, id := range s.order {
 		n := s.subagentNode(s.subagents[id], root.Dir, nowMS, locked)
 		setTokens(n, s.nodeTokens(id, td))
+		n.StartCtx = provider.StartCtx(s.calls(id, td))
 		nodes[id] = n
 	}
 	for _, id := range s.order {
