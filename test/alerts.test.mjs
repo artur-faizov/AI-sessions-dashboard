@@ -6,7 +6,8 @@ import vm from 'node:vm';
 // Runs the shipped inline script of index.html with a minimal DOM stub and
 // drives the attention alerts through successive /api/tree polls.
 const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-const script = /<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
+// the main inline script follows i18n.js (an earlier one syncs settings)
+const script = /<script src="\/i18n\.js"><\/script>\s*<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
 assert.ok(script, 'inline script not found in index.html');
 
 class El {

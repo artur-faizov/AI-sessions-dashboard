@@ -170,8 +170,24 @@ type ContextItem struct {
 
 // ContextResp is the /api/context payload: the composition of one AI call's
 // input context. The item tokens add up to Ctx, the call's real context size.
+// Capture is set when items come from a captured request (a test run of the
+// tool in the session's folder, see ContextCapturer); Capturable tells the
+// page it can run one for this call.
 type ContextResp struct {
-	Mid   string        `json:"mid"`
-	Ctx   int64         `json:"ctx"`
-	Items []ContextItem `json:"items"`
+	Mid        string        `json:"mid"`
+	Ctx        int64         `json:"ctx"`
+	Items      []ContextItem `json:"items"`
+	Capture    *CaptureInfo  `json:"capture,omitempty"`
+	Capturable bool          `json:"capturable,omitempty"`
+}
+
+// CaptureInfo tells where captured context items come from: when (unix ms)
+// which tool and version sent the request, with which model, in which folder.
+// It is a fresh session's prefix, so it may differ from an older session's.
+type CaptureInfo struct {
+	Time    int64  `json:"time"`
+	Tool    string `json:"tool"`
+	Version string `json:"version,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Dir     string `json:"dir"`
 }

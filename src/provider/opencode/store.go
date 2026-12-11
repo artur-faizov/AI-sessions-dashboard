@@ -150,6 +150,21 @@ func (s *store) sessions() ([]sessRow, error) {
 	return out, nil
 }
 
+// sessionDir returns the folder a session ran in, "" when unknown.
+func (s *store) sessionDir(sid string) (string, error) {
+	for _, t := range s.sessionTables() {
+		var dir string
+		err := s.pool.QueryRow(`SELECT directory FROM `+t+` WHERE id = ?`, sid).Scan(&dir)
+		if err == nil {
+			return dir, nil
+		}
+		if err != sql.ErrNoRows {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
 func (s *store) sessionTables() []string {
 	var out []string
 	if s.v1 {

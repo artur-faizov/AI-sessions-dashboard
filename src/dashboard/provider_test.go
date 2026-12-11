@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -209,5 +211,75 @@ func TestSegsAndContextCarryQualifiedIDs(t *testing.T) {
 	}
 	if status, body = httpGet(t, srv.URL+"/api/context/beta:m1"); status != http.StatusNotFound || body["error"] != "not_supported" {
 		t.Fatalf("context of a provider without it: %d %v", status, body)
+	}
+}
+
+// capFake adds a context capture to a segFake.
+type capFake struct {
+	segFake
+	runs *int
+}
+
+func (c capFake) CaptureContext(mid string) (*provider.ContextResp, error) {
+	*c.runs++
+	switch mid {
+	case "m1":
+		return &provider.ContextResp{Mid: mid, Ctx: 5, Items: []provider.ContextItem{},
+			Capture: &provider.CaptureInfo{Time: 7, Tool: "alpha", Version: "1.0", Model: "p/m", Dir: "/w"}}, nil
+	case "boom":
+		return nil, errors.New("opencode exited")
+	}
+	return nil, nil
+}
+
+func TestCaptureEndpoint(t *testing.T) {
+	a, b, _ := mergedFixture()
+	runs := 0
+	srv := apiServerWith(t, []provider.Provider{capFake{segFake{a}, &runs}, b})
+	post := func(path, ctype, header string) (int, map[string]any) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, nil)
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		if header != "" {
+			req.Header.Set("X-Dashboard", header)
+		}
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var out map[string]any
+		json.NewDecoder(r.Body).Decode(&out)
+		return r.StatusCode, out
+	}
+	status, body := post("/api/capture/alpha%3Am1", "application/json", "1")
+	capInfo, _ := body["capture"].(map[string]any)
+	if status != http.StatusOK || body["mid"] != "alpha:m1" || capInfo["tool"] != "alpha" || capInfo["model"] != "p/m" {
+		t.Fatalf("capture: %d %v", status, body)
+	}
+	for _, tc := range []struct {
+		path, ctype, header string
+		status              int
+		err                 string
+	}{
+		{"/api/capture/alpha:m1", "text/plain", "", http.StatusForbidden, ""}, // a cross-site form
+		{"/api/capture/alpha:m1", "", "1", http.StatusOK, ""},
+		{"/api/capture/alpha:m2", "application/json", "", http.StatusNotFound, "not_available"},
+		{"/api/capture/alpha:boom", "application/json", "", http.StatusInternalServerError, "opencode exited"},
+		{"/api/capture/beta:m1", "application/json", "", http.StatusNotFound, "not_supported"},
+		{"/api/capture/gamma:m1", "application/json", "", http.StatusNotFound, "unknown provider in id gamma:m1"},
+	} {
+		status, body := post(tc.path, tc.ctype, tc.header)
+		if status != tc.status || (tc.err != "" && body["error"] != tc.err) {
+			t.Fatalf("%s %q %q: %d %v", tc.path, tc.ctype, tc.header, status, body)
+		}
+	}
+	runs = 0
+	if status, _ := httpGet(t, srv.URL+"/api/capture/alpha:m1"); status != http.StatusNotFound || runs != 0 {
+		t.Fatalf("GET must not run a capture: %d, %d runs", status, runs)
+	}
+	if status, _ := httpGet(t, srv.URL+"/api/context/alpha:m1"); status != http.StatusOK || runs != 0 {
+		t.Fatalf("GET /api/context must not run a capture: %d, %d runs", status, runs)
 	}
 }

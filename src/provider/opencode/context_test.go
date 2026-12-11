@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
@@ -47,5 +48,38 @@ func TestFirstCallContext(t *testing.T) {
 	}
 	if r, _ := p.CallContext("nope"); r != nil {
 		t.Fatal("unknown call")
+	}
+}
+
+func TestWithCapture(t *testing.T) {
+	item := func(kind string, tok int64) provider.ContextItem {
+		return provider.ContextItem{Kind: kind, Tokens: tok, Est: provider.EstText}
+	}
+	captured := []provider.ContextItem{item("system", 300), item("user", 5), item("tools", 100)}
+	for _, tc := range []struct {
+		name string
+		ctx  int64
+		db   int64
+		want []int64 // tokens after FitContext: db user, system, tools[, hidden]
+	}{
+		{"fits: the rest stays hidden", 1000, 50, []int64{50, 300, 100, 550}},
+		{"exact fit", 450, 50, []int64{50, 300, 100}},
+		{"too big: capture scaled to the room left", 250, 50, []int64{50, 150, 50}},
+		{"no room: the DB items win", 50, 50, []int64{50, 0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := append([]provider.ContextItem(nil), captured...)
+			items := provider.FitContext(tc.ctx, withCapture(tc.ctx, []provider.ContextItem{item("user", tc.db)}, cp))
+			var got []int64
+			for _, it := range items {
+				got = append(got, it.Tokens)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("tokens %v, want %v", got, tc.want)
+			}
+			if provider.SumTokens(items) != tc.ctx {
+				t.Fatalf("sum %d, want ctx %d", provider.SumTokens(items), tc.ctx)
+			}
+		})
 	}
 }

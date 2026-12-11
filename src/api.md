@@ -47,6 +47,10 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
 - `GET /api/context/<message id>` — composition of the call's input context:
   `{mid, ctx, items:[{kind,label,tokens,est,text,cut}]}`; 404 `not_available`
   / `not_supported` when it cannot be told (only a session's first call).
+  Optional: `capturable: true` — `POST /api/capture/<mid>` can capture the
+  real prefix of this call; `capture: {time (ms epoch), tool, version, model,
+  dir}` — the items include a stored capture of the session's folder (a fresh
+  session's prefix, scaled to fit `ctx`), not only inferred `hidden` tokens.
 - `GET /api/prices` — token prices the page computes costs with, $ per 1M
   tokens: `{cost:{in|out|reason|cw|cr:{on,price}}, mcost:{<model>:{<field>:
   price}}, saved, ver}`. `cost` is the global price per token kind (`on`:
@@ -63,6 +67,14 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   (`names` optional: titles to store). Reply:
   `{ok, dir, written:[ids], skipped:[ids already there], errors:[{id,error}]}`.
   The folder is then shown by the `folder` provider.
+- POST `/api/capture/<message id>` — capture the real prefix (system prompt,
+  instruction files, skills, tool schemas) of a session's first call: runs the
+  tool once headless in the session's folder against a record-only fake API on
+  127.0.0.1 (no tokens spent, the user's config is not touched; a few seconds,
+  at most a minute), stores the result and replies like `GET /api/context`
+  with `capture` filled. Needs the header `X-Dashboard: 1` or
+  `Content-Type: application/json`. opencode only for now; 404
+  `not_supported` / `not_available`, 500 `{error}` when the run fails.
 - POST `/api/db` (JSON) — change a provider's data source:
   `{"provider","path"}` | `{"provider","reset":true}` |
   `{"provider","enabled":bool}` (hide/show the provider in the tree).
