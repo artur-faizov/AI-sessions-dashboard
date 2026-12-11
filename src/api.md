@@ -73,6 +73,13 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   `{"mcost":{"claude-opus-5-5":{"in":5,"out":25},"old-model":null}}`
   (`null` deletes an override; a field set to `null` deletes just that field),
   `{"reset":true}` (back to defaults). Reply: the new prices, as GET.
+- `GET /api/settings` — the page's own settings (filters, time span, alerts,
+  data source paths, language), kept in the user's config dir so they are the
+  same whatever port the dashboard runs on: `{saved, items:{<key>: <string>}}`
+  (values are the page's localStorage strings, mostly JSON).
+- POST `/api/settings` (JSON) — `{"items":{"key":"value","other":null}}`
+  merges (`null` deletes); `{"replace":true,"items":{…}}` replaces all. Open
+  pages pick changes up on reload.
 
 Examples:
 
