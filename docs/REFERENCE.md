@@ -184,7 +184,21 @@ call activity, and a "Full view" button that opens the session in this dashboard
     call's tool command + result; for a purple (AI question) row the AI's
     reply in that call (its text and the question asked) comes first. Long
     parts are truncated at 60k chars.
-    System prompt / tool schemas are not stored in the DB and not shown
+    System prompt / tool schemas are not stored in the opencode DB and not shown
+  - the **context composition** of a session's first call splits its input
+    context by origin. opencode stores only the user messages, so the rest is
+    one inferred slice until you **capture** it: the dashboard runs
+    `opencode run --standalone --archived -m <provider>/<model> "hi"` once in the
+    session's folder with that provider's `baseURL` pointed at a record-only fake
+    API on 127.0.0.1 (only in that process's `OPENCODE_CONFIG_CONTENT`, with a
+    throwaway `OPENCODE_DB`), records the first request with tools and kills the
+    run (~3–5 s, no tokens spent). The system prompt sections, skills list,
+    instruction files, environment block and one item per tool schema then
+    replace the inferred slice, scaled to the call's real context. It is the
+    prefix of a fresh session now, so the capture date, opencode version and
+    model are shown with it. Captures are kept per folder in
+    `<user config dir>/ai-sessions-dashboard/captures/opencode/<sha1 of folder>.json`
+    (the latest wins); see `docs/prefix-capture.md`
   - popup header shows **context now** (session's current context window) vs
     **this request** (size of the viewed call), plus delta (growth vs the
     previous call), fresh (uncached) input and output
@@ -273,7 +287,7 @@ is hidden and only sessions missing live (e.g. copied from another machine) appe
 Session and message ids are only unique within a provider, so the API qualifies them
 as `<provider>:<own id>` (e.g. `claude:1a48…`, also in `#session=` links); each tree
 node carries `prov`, and the per-session endpoints (`/api/calls/`, `/api/prompt/`,
-`/api/trigger/`, `/api/context/`, `/api/export`) route by that prefix. Favourites and
+`/api/trigger/`, `/api/context/`, `/api/capture/`, `/api/export`) route by that prefix. Favourites and
 local names saved under the old bare ids are moved to the qualified ids on first load.
 
 The API guide for AI agents and scripts is `src/api.md`, served at `/api/help`
@@ -422,6 +436,10 @@ To add a provider:
 - Opens the DB strictly **read-only** (`sqlite3` URI `mode=ro`) — safe to run while
   opencode is working; it never writes to the database
 - The `-wal`/`-shm` file handles it holds are standard SQLite WAL reader coordination
+- A context capture (only on an explicit click / `POST /api/capture/`) starts one
+  opencode process with a throwaway DB in a temp folder and its overrides only in
+  that process's environment; the user's opencode config, DB and background
+  service are not touched (opencode still appends to its own log file)
 
 ## Requirements
 
@@ -446,6 +464,13 @@ To add a provider:
   (`SessionNode`, `CallRec`, `TriggerResp`; JSON shape pinned by golden tests) and helpers
 - `src/provider/opencode/` — opencode sqlite provider: DB auto-detection, `--db` parsing,
   validation, runtime-switchable read-only pool, session tree, per-call usage, triggers
+- `src/provider/capture/` — prefix capture, provider-agnostic: the record-only fake
+  model API (`Listener`), parsers of the OpenAI Chat Completions / Responses and
+  Anthropic Messages requests into context items, the capture store, process-tree
+  kill; the opencode run itself is `src/provider/opencode/capture.go`
+- `cmd/tap/` — debugging CLI over it: a standalone fake API that saves every
+  request (`go run ./cmd/tap`), or `-opencode <provider>/<model>` to run the
+  opencode capture in the current folder and print the items
 - `src/provider/claude/` — Claude Code provider: parses `~/.claude/projects` JSONL
   transcripts (incl. subagents) into the same payloads
 - `src/provider/copilot/` — Copilot CLI provider: parses `~/.copilot/session-state`

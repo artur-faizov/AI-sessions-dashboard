@@ -56,3 +56,12 @@ type DefaultPather interface {
 type ContextProvider interface {
 	CallContext(mid string) (*ContextResp, error)
 }
+
+// ContextCapturer is implemented by context providers that can capture the
+// real prefix of a call: run the tool once in the session's folder against a
+// record-only fake API (see src/provider/capture). CaptureContext stores the
+// capture and returns the refreshed composition, nil, nil when the call is
+// unknown or not one it can capture. It may take up to a minute.
+type ContextCapturer interface {
+	CaptureContext(mid string) (*ContextResp, error)
+}

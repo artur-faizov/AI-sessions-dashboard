@@ -2235,6 +2235,65 @@
             margin-top: 8px
         }
 
+        .ctxcap {
+            margin: 8px 0;
+            padding: 8px 10px;
+            border: 1px solid var(--line);
+            border-radius: 6px
+        }
+
+        .ctxcap .ctxnote {
+            margin-top: 4px
+        }
+
+        .ctxcapgo {
+            border-color: var(--acc);
+            color: var(--acc);
+            font-weight: 600
+        }
+
+        .ctxcapre {
+            padding: 1px 8px;
+            font-size: 12px;
+            margin-left: 6px
+        }
+
+        .ctxcap .fbtn:disabled {
+            opacity: .5;
+            cursor: default
+        }
+
+        .ctxcapline {
+            font-size: 13px
+        }
+
+        #ctxcapst:not(:empty) {
+            margin-top: 6px;
+            font-size: 12px
+        }
+
+        .ctxcaperr {
+            color: #f7768e
+        }
+
+        .ctxspin {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 6px;
+            vertical-align: -1px;
+            border: 2px solid var(--line);
+            border-top-color: var(--acc);
+            border-radius: 50%;
+            animation: ctxspin .8s linear infinite
+        }
+
+        @keyframes ctxspin {
+            to {
+                transform: rotate(360deg)
+            }
+        }
+
         .tblock.reply pre.prompt {
             border-color: rgba(187, 154, 247, .6);
             background: rgba(187, 154, 247, .10)
@@ -5077,14 +5136,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     }
 
     // ctxPie draws the groups as SVG slices; inferred groups are hatched.
-    function ctxPie(groups, total) {
+    function ctxPie(groups, total, name = ctxKindName) {
         const R = 90, C = 100;
         let a = -Math.PI / 2, h = '';
         groups.forEach((g, i) => {
             const frac = g.tokens / total;
             if (frac <= 0) return;
             const fill = g.inferred ? 'url(#ctxhatch)' : g.color;
-            const tip = `<title>${esc(ctxKindName(g.kind))} · ${fmt(g.tokens)} · ${(frac * 100).toFixed(1)}%</title>`;
+            const tip = `<title>${esc(name(g.kind))} · ${fmt(g.tokens)} · ${(frac * 100).toFixed(1)}%</title>`;
             const click = `onclick="ctxOpen(${i})"`;
             if (frac >= 0.9999) {
                 h += `<circle cx="${C}" cy="${C}" r="${R}" fill="${fill}" ${click}>${tip}</circle>`;
@@ -5105,7 +5164,21 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         d.scrollIntoView({block: 'nearest'});
     }
 
-    function renderCtx(j) {
+    // ctxCapBlock offers to capture the exact prefix (opencode records neither
+    // its system prompt nor its tools), or tells where the shown capture is from.
+    function ctxCapBlock(j, idx) {
+        if (!j.capturable) return '';
+        const cap = j.capture;
+        const btn = (cls, key) => `<button class="fbtn ${cls}" id="ctxcapbtn" onclick="ctxCapture(${idx})">${tr(key)}</button>`;
+        if (!cap) return `<div class="ctxcap">${btn('ctxcapgo', 'ctx.cap.btn')}<div class="ctxnote">${tr('ctx.cap.explain')}</div><div id="ctxcapst"></div></div>`;
+        const what = [tr('ctx.cap.when', {t: esc(when(cap.time))})];
+        if (cap.tool) what.push(esc(cap.tool + (cap.version ? ' ' + cap.version : '')));
+        if (cap.model) what.push(esc(cap.model));
+        return `<div class="ctxcap"><div class="ctxcapline">${what.join(' · ')} ${btn('ctxcapre', 'ctx.cap.again')}</div><div class="ctxnote">${tr('ctx.cap.hint')}</div><div id="ctxcapst"></div></div>`;
+    }
+
+    function renderCtx(j, idx) {
+        const name = k => k === 'hidden' && j.capture ? tr('ctx.kind.hidden.cap') : ctxKindName(k);
         const by = {};
         for (const it of j.items || []) {
             const g = by[it.kind] || (by[it.kind] = {kind: it.kind, tokens: 0, items: [], inferred: true, color: ctxColor(it.kind)});
@@ -5119,14 +5192,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         const rows = groups.map((g, i) => {
             const sq = `<i class="dsq${g.inferred ? ' hatch' : ''}" style="background:${g.color}"></i>`;
             const items = g.items.slice().sort((a, b) => b.tokens - a.tokens).map(it => {
-                const head = `${esc(it.label || ctxKindName(it.kind))} · <b>${fmt(it.tokens)}</b> · ${tr(it.est === 'inferred' ? 'ctx.est.inferred' : 'ctx.est.text')}`;
+                const head = `${esc(it.label || name(it.kind))} · <b>${fmt(it.tokens)}</b> · ${tr(it.est === 'inferred' ? 'ctx.est.inferred' : 'ctx.est.text')}`;
                 return it.text
                     ? `<details class="ctxitem"><summary>${head}</summary><pre class="prompt">${esc(it.text)}${it.cut ? '\n\n' + tr('trig.trunc') : ''}</pre></details>`
                     : `<div class="ctxitem">${head}</div>`;
             }).join('');
-            return `<details class="ctxgrp" id="ctxgrp${i}"><summary>${sq}${esc(ctxKindName(g.kind))} <b>${fmt(g.tokens)}</b> ${pct(g.tokens)}</summary>${items}</details>`;
+            return `<details class="ctxgrp" id="ctxgrp${i}"><summary>${sq}${esc(name(g.kind))} <b>${fmt(g.tokens)}</b> ${pct(g.tokens)}</summary>${items}</details>`;
         }).join('');
-        return `<div class="lbl">${tr('ctx.title', {ctx: fmt(j.ctx)})}</div><div class="ctxwrap">${ctxPie(groups, total)}<div class="ctxlegs">${rows}</div></div><div class="ctxnote">${tr('ctx.note')}</div>`;
+        return `<div class="lbl">${tr('ctx.title', {ctx: fmt(j.ctx)})}</div>${ctxCapBlock(j, idx)}<div class="ctxwrap">${ctxPie(groups, total, name)}<div class="ctxlegs">${rows}</div></div><div class="ctxnote">${tr('ctx.note')}</div>`;
     }
 
     // ctxCall opens a call and its context composition at once.
@@ -5149,9 +5222,31 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             }
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const j = await r.json();
-            if (curCall === idx) box.innerHTML = renderCtx(j);
+            if (curCall === idx) box.innerHTML = renderCtx(j, idx);
         } catch (e) {
             if (curCall === idx) box.innerHTML = `<div class="empty">${tr('load.fail', {msg: esc(e.message)})}</div>`;
+        }
+    }
+
+    // ctxCapture runs opencode once against the server's fake API (a few
+    // seconds, up to a minute) and redraws the box with the captured prefix.
+    async function ctxCapture(idx) {
+        const c = CALLS[idx], box = document.querySelector('#ccompbox');
+        if (!c || !box) return;
+        const btn = document.querySelector('#ctxcapbtn'), st = document.querySelector('#ctxcapst');
+        if (btn) btn.disabled = true;
+        if (st) st.innerHTML = `<span class="ctxspin"></span>${tr('ctx.cap.running')}`;
+        try {
+            const r = await fetch('/api/capture/' + encodeURIComponent(c.mid),
+                {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'}});
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status);
+            if (curCall === idx) box.innerHTML = renderCtx(j, idx);
+        } catch (e) {
+            if (curCall !== idx) return;
+            const b = document.querySelector('#ctxcapbtn'), s = document.querySelector('#ctxcapst');
+            if (b) b.disabled = false;
+            if (s) s.innerHTML = `<span class="ctxcaperr">${tr('ctx.cap.fail', {msg: esc(e.message)})}</span>`;
         }
     }
 

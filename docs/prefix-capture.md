@@ -1,7 +1,10 @@
-# Prefix capture (plan, not implemented)
+# Prefix capture
 
-**Status (2026-11-16):** the capture run below is not built and is not needed
-for Claude Code and Codex — both store their request in the session files (see
+**Status (2026-12-11):** implemented for opencode (see "opencode
+(implemented)" below): a "capture" action on the context composition of a
+session's first call runs opencode once against a record-only fake API and
+replaces the inferred slice with the real prefix. The capture run is not
+needed for Claude Code and Codex — both store their request in the session files (see
 "Test results"), and the "Context composition" pie now reads it from there:
 
 - Claude Code (`src/provider/claude/context.go`): the first call's
@@ -13,7 +16,78 @@ for Claude Code and Codex — both store their request in the session files (see
   skills, the tagged developer blocks and, since 0.164.0, one item per tool
   from `additional_tools`. 0.163.0 sessions keep the inferred slice for the
   tool schemas.
-- opencode is unchanged: it stores only user messages.
+- opencode stores only user messages, so it uses the capture run.
+
+## opencode (implemented)
+
+Code: `src/provider/capture` (provider-agnostic: listener, parsers, store,
+process-tree kill), `src/provider/opencode/capture.go` (the run),
+`POST /api/capture/<mid>` (`src/dashboard/server.go`), `cmd/tap` (debug CLI).
+
+The run, for the first call of a session (its folder, provider id and model
+come from the opencode DB):
+
+```
+OPENCODE_CONFIG_CONTENT='{"provider":{"<id>":{"options":{"baseURL":"http://127.0.0.1:<port>"}}}}' \
+OPENCODE_DB=<fresh temp dir>/opencode.db OPENCODE_DISABLE_AUTOUPDATE=1 \
+opencode run --standalone --archived -m <id>/<model> "hi"     # in the session's folder
+```
+
+- `OPENCODE_CONFIG_CONTENT` is merged over the user's config (and over a
+  `OPENCODE_CONFIG_CONTENT` the user exports, which the run keeps), so only
+  that provider's `baseURL` changes; instructions, skills, agents and MCP
+  servers are the user's. `OPENCODE_DB` keeps the run's session out of the
+  user's DB; the temp dir is deleted after the run. opencode still appends to
+  its own log file.
+- The executable is `opencode` from PATH; on Windows npm's `opencode.cmd` shim
+  is skipped for the exe it starts
+  (`node_modules/@opencode/cli/bin/opencode.exe`). The run gets its own
+  hidden process group and is killed as a tree (`taskkill /T`, or the process
+  group on Unix) once the request arrives, or after 60 s. Runs are serialized
+  per folder.
+- Measured with opencode 2.5.1 on Windows, provider `gis` (OpenAI-compatible):
+  3–5 s end to end, exactly two `POST /chat/completions` (`stream: true`) and
+  no retries on the 400: #1 title generation (no `tools`), #2 the real first
+  call — `messages[0]` system (~9.9k chars), `messages[1]` user "hi", 12
+  function tools (~13.5k chars), `max_completion_tokens`. Headers carry
+  `User-Agent: opencode/<channel>/<version>/cli` (the stored version comes from
+  it), `X-Opencode-Session`, `X-Opencode-Project`. Nothing was written to the
+  user's opencode config or DB.
+- The system prompt is markdown built from parts: base sections (`# Harness`,
+  `# Communication`, `# Working in codebases`, `# Your Model`, `# Code Mode`
+  with its `## Code Mode tools` catalog), a paragraph plus
+  `<available_skills>…</available_skills>`, one `Instructions from: <path>`
+  block per AGENTS.md / CLAUDE.md (joined by blank lines, the file's own
+  headings inside), `Today's date: …`, then the environment intro +
+  `<env>…</env>` and a closing paragraph. The parser
+  (`capture.SplitSystem`) cuts it into kinds `system` (per top-level heading),
+  `skills`, `instructions` (label = path; a file runs until the next known
+  block), `reminders` (`date`, `env`); unknown text stays `system`. Tools are
+  one item each (kind `tools`, label = name). opencode 2.x names MCP tools
+  `<server>_<tool>` and, with Code Mode on (the default), lists them only in
+  the `execute` catalog of the system prompt, not as function tools; function
+  tools whose name starts with a configured MCP server name (read from the
+  user's and the project's opencode config, never written) or with `mcp__` are
+  kind `mcp`.
+- The parsed items are stored per tool + folder in
+  `<user config dir>/ai-sessions-dashboard/captures/opencode/<sha1 of the folder>.json`
+  (time, tool, version, provider, model, folder, wire format, items with
+  text). `GET /api/context` of a first call adds them (minus the captured
+  "hi") to the user items from the DB; when their estimate exceeds the call's
+  real context they are scaled down to the room left, so the `hidden` slice
+  is only what the estimate misses. On a real session (ctx 5213) the capture
+  estimated ~5.8k tokens and was scaled to 5188 next to 25 user tokens: no
+  hidden slice left. The payload gets `capture {time, tool, version, model,
+  dir}` and `capturable: true`.
+- Wire formats parsed: OpenAI Chat Completions, OpenAI Responses, Anthropic
+  Messages (`system` + `tools` + the first user message with its
+  `<system-reminder>` blocks apart). A provider that ignores the `baseURL`
+  override (nothing reaches the listener) or sends something else gets a
+  clear error and nothing is stored.
+- Not built from the design below: the login-shell environment (`$SHELL
+  -lic`) and the extra-env form — the run inherits the dashboard's own
+  environment — and a capture for an arbitrary folder (only a session's
+  folder, from its first call).
 
 ## Why
 
@@ -205,6 +279,16 @@ with their text. The latest capture per tool + folder is the one used.
   gives the same prefix, and a fresh run needs no session id.
 
 ## Open questions
+
+Answered by the opencode implementation (2026-12-11): 2 — built for opencode
+alone, it is the only tool whose store lacks the prefix; 3 (opencode) — a
+`400` with `invalid_request_error` makes opencode 2.5.1 exit at once, no
+retries; whether `opencode run` is the interactive prefix is not verified
+(the TUI may add agent-specific parts); 6 (opencode) — `OPENCODE_CONFIG_CONTENT`
+with `provider.<id>.options.baseURL` for the one spawned process. 7 — the
+estimate (4 chars/token ASCII), scaled to the call's real context; it
+over-estimated by ~12% on the measured session.
+
 
 1. Claude Code: build the context composition from the transcript's
    `api-request*` lines first; is the capture run still wanted for it at all

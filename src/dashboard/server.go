@@ -320,6 +320,47 @@ func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 		}
 		s.handleUpdateInstall(w, r)
 	default:
+		if strings.HasPrefix(r.URL.Path, "/api/capture/") {
+			// it starts a process: same guard as /api/update/install (a JSON
+			// content type needs a CORS preflight as well)
+			if r.Header.Get("X-Dashboard") != "1" && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			s.postCapture(w, strings.TrimPrefix(r.URL.Path, "/api/capture/"))
+			return
+		}
 		http.Error(w, "404 Not Found", http.StatusNotFound)
+	}
+}
+
+// postCapture captures the real prefix of one AI call (qualified id) by a
+// test run of its tool and answers like GET /api/context with the refreshed
+// composition. GET /api/context never starts a run.
+func (s *server) postCapture(w http.ResponseWriter, id string) {
+	p, raw := s.route(id)
+	if p == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown provider in id " + id})
+		return
+	}
+	if err := p.Available(); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db_not_found", "path": p.DataPath()})
+		return
+	}
+	cp, ok := p.(provider.ContextCapturer)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_supported"})
+		return
+	}
+	res, err := cp.CaptureContext(raw)
+	switch {
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	case res == nil:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_available"})
+	default:
+		o := *res
+		o.Mid = qualify(p.Name(), res.Mid)
+		writeJSON(w, http.StatusOK, o)
 	}
 }

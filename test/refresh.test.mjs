@@ -7,7 +7,8 @@ import vm from 'node:vm';
 // exact shipped script in a sandbox with a minimal DOM/fetch stub, so these
 // tests exercise the real refresh flow (load/pick) end to end.
 const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-const script = /<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
+// the main inline script follows i18n.js (an earlier one syncs settings)
+const script = /<script src="\/i18n\.js"><\/script>\s*<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
 assert.ok(script, 'inline script not found in index.html');
 
 class El {
