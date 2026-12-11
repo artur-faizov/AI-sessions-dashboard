@@ -317,7 +317,7 @@ test('without a stored composition the tile is a grey disk with the total of cal
     await settle();
     const html = ctx.els.get('#calls').innerHTML;
     assert.match(html, /<button class="ctxtile" onclick="ctxCall\(0\)" title="start\.tile\.tip">/, 'not flagged below the threshold');
-    assert.ok(html.includes('fill="#3a3e46"') && html.includes('<b class="ctxtot">62.0k</b>'));
+    assert.ok(html.includes('style="fill: var(--edge)"') && html.includes('<b class="ctxtot">62.0k</b>'));
     assert.ok(!html.includes('startcell'), 'row #1 is not flagged below the threshold');
     await ctx.load();
     await settle();

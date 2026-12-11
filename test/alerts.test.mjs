@@ -146,7 +146,7 @@ test('toggles: off by choice silences sound and hides blinking; marks survive a 
     await b.poll([sess({state: 'ask'})]);
     assert.deepEqual(b.played, []);
     assert.ok(!b.row().includes('attn'));
-    assert.ok(b.els.get('#sndbtn').classList.has('off'));
+    assert.ok(!b.els.get('#sndbtn').checked, 'the sound checkbox in settings is off');
 
     const r = boot([sess({state: 'ask'})], {...b.store, alerts: JSON.stringify({sound: true, blink: true})});
     await settle();

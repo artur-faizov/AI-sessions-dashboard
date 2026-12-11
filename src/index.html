@@ -340,6 +340,74 @@
             display: inline-block
         }
 
+        /* simple mode: exchanges — texts cut to one line */
+        table.calls.turns td.ttext {
+            max-width: 1px;
+            width: 38%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+            padding-left: 8px
+        }
+
+        /* your text green, the AI's purple, each in its own cell */
+        table.calls.turns td.ttext .human-ic {
+            vertical-align: -3px;
+            margin-right: 6px
+        }
+
+        table.calls.turns td.tyou {
+            background: rgba(124, 200, 100, .32)
+        }
+
+        table.calls.turns td.tai {
+            background: rgba(187, 154, 247, .30)
+        }
+
+        table.calls.turns tbody tr:hover td.tyou {
+            background: rgba(124, 200, 100, .45)
+        }
+
+        table.calls.turns tbody tr:hover td.tai {
+            background: rgba(187, 154, 247, .44)
+        }
+
+        .turnsep {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 14px 0;
+            color: var(--dim);
+            font-size: 13px
+        }
+
+        .turnsep .dvbar {
+            flex: 1;
+            height: 6px;
+            border-radius: 3px;
+            overflow: hidden;
+            background: var(--ctl2)
+        }
+
+        .turnsep .dvbar span {
+            display: block;
+            height: 100%
+        }
+
+        .turnsep .dvbar .ai {
+            background: #5aa9ff
+        }
+
+        .turnsep b {
+            color: var(--fg)
+        }
+
+        /* calls in simple mode keep only the human and question icons */
+        body.simple table.calls .srch-ic, body.simple table.calls .ctxic, body.simple #call-fbtn {
+            display: none
+        }
+
         body.simple .v-dur {
             width: calc(5ch + 28px)
         }
@@ -2905,7 +2973,8 @@
     <symbol id="hum-question" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><circle cx="8" cy="7.6" r="4.1" fill="#1976d2"/><path d="M11.6 6.2l3 1.5-3 1.5z" fill="#1976d2"/><path d="M1 21c0-3.9 3.1-7 7-7s7 3.1 7 7z" fill="#1976d2"/><path d="M16 6.7a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/><path d="M18.7 4.8a7.2 7.2 0 0 1 0 11.4" fill="none" stroke="#1976d2" stroke-width="1.7" stroke-linecap="round"/></g></symbol>
     <symbol id="hum-approval" viewBox="0 0 24 24"><circle cx="10.5" cy="7.5" r="4.2" fill="#1976d2"/><path d="M3.5 21c0-3.9 3.1-7 7-7s7 3.1 7 7z" fill="#1976d2"/><circle cx="15.3" cy="15.3" r="8.1" fill="#7cc864" stroke="#1d2026" stroke-width="1.2"/><path d="M11.7 15.45l2.55 2.55 4.95-5.55" fill="none" stroke="#12290f" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="hum-image" viewBox="0 0 24 24"><circle cx="10.5" cy="7.5" r="4.2" fill="#1976d2"/><path d="M3.5 21c0-3.9 3.1-7 7-7s7 3.1 7 7z" fill="#1976d2"/><circle cx="15.3" cy="15.3" r="8.1" fill="#7cc864" stroke="#1d2026" stroke-width="1.2"/><rect x="11.25" y="12.6" width="8.1" height="5.85" rx="1.05" fill="none" stroke="#12290f" stroke-width="1.4"/><circle cx="13.2" cy="14.4" r="0.75" fill="#12290f"/><path d="M12 17.85l2.25-2.4 1.5 1.8 1.2-1.35 2.55 3z" fill="#12290f"/></symbol>
-    <symbol id="ai-ask" viewBox="0 0 24 24"><path d="M4 3h16a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 20 17h-8.5L6 21.5V17H4a2.5 2.5 0 0 1-2.5-2.5v-9A2.5 2.5 0 0 1 4 3z" fill="#9d7cd8"/><path d="M9.3 8.1a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.2.9-1.2 1.7v.3" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="14.6" r="1.1" fill="#fff"/></symbol>
+    <symbol id="ai-ask" viewBox="0 0 24 24"><path d="M8 7.5V4.6" stroke="#9d7cd8" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="3.9" r="1.6" fill="#9d7cd8"/><rect x="0.8" y="7.5" width="14.4" height="13.5" rx="3.6" fill="#9d7cd8"/><circle cx="5" cy="12.6" r="1.9" fill="#fff"/><circle cx="11" cy="12.6" r="1.9" fill="#fff"/><rect x="4.6" y="16.4" width="6.8" height="1.7" rx=".85" fill="#fff"/><circle cx="17.9" cy="6.6" r="5.5" fill="#9d7cd8" stroke="#fff" stroke-width="1.2"/><path d="M16 5.2a1.95 1.95 0 1 1 2.8 1.75c-.6.3-.9.7-.9 1.35" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="17.9" cy="10.1" r=".95" fill="#fff"/></symbol>
+    <symbol id="ai-bot" viewBox="0 0 24 24"><path d="M12 6.5V3.6" stroke="#9d7cd8" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="2.9" r="1.6" fill="#9d7cd8"/><rect x="3.8" y="6.5" width="16.4" height="14.5" rx="3.8" fill="#9d7cd8"/><circle cx="8.7" cy="12.2" r="2" fill="#fff"/><circle cx="15.3" cy="12.2" r="2" fill="#fff"/><rect x="8.2" y="16.2" width="7.6" height="1.8" rx=".9" fill="#fff"/></symbol>
     <symbol id="seg-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-5.9 5.9L3.3 17.7a1.9 1.9 0 0 0 2.7 2.7l5.5-5.5a4.5 4.5 0 0 0 5.9-5.9l-2.8 2.8-2.4-.3-.3-2.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="seg-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15 15l6.5 6.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
     <symbol id="seg-wait" viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="3.2" fill="currentColor"/><path d="M1 20.5c0-3.3 2.5-6 5.5-6s5.5 2.7 5.5 6z" fill="currentColor"/><path d="M14 3h8M14 21h8M15 3c0 4.5 6 4.5 6 9s-6 4.5-6 9M21 3c0 4.5-6 4.5-6 9s6 4.5 6 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
@@ -4582,6 +4651,10 @@
         return `<svg class="human-ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#${HUM_IC[kind] || 'hum-text'}"/></svg>`;
     }
 
+    function botIcon() {
+        return `<svg class="human-ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ai-bot"/></svg>`;
+    }
+
     function askIcon() {
         return `<svg class="human-ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ai-ask"/></svg>`;
     }
@@ -4595,11 +4668,123 @@
         }
     }
 
+    // ---- simple mode: one row per exchange (a "turn") ----
+    // A turn starts at a call you triggered and runs until the next one: your
+    // message, the AI's work in between (calls, tools, subagents) and what it
+    // came back with. Its duration is wall time from your message to the end
+    // of the last call. Texts come from /api/trigger: the prompt from the
+    // first call, the reply from the last; cached by mid, the live call is
+    // re-read at most once per refresh.
+    const TURN_TRIG = new Map(), TURN_AT = new Map(), TURN_REQ = new Set();
+    let TURNS = [], curTurn = -1;
+
+    function buildTurns(calls) {
+        const spans = [];
+        calls.forEach((c, i) => {
+            if (!spans.length || c.hu) spans.push({first: i, last: i});
+            else spans[spans.length - 1].last = i;
+        });
+        return spans.map((t, k) => {
+            const a = calls[t.first], b = calls[t.last];
+            let ask = false;
+            for (let i = t.first; i <= t.last; i++) if (calls[i].ask) ask = true;
+            const start = callEnd(a) - (a.dur || 0);
+            return {k: k + 1, first: t.first, last: t.last, hu: a.hu || '', ask,
+                dur: Math.max(0, callEnd(b) - start), ctx: b.ctx, n: t.last - t.first + 1};
+        });
+    }
+
+    async function turnTrig(mid, live) {
+        if (!mid || TURN_REQ.has(mid)) return;
+        if (TURN_TRIG.has(mid) && !(live && Date.now() - (TURN_AT.get(mid) || 0) > REFRESH_SEC * 1000)) return;
+        TURN_REQ.add(mid);
+        TURN_AT.set(mid, Date.now());
+        try {
+            const r = await fetch('/api/trigger/' + encodeURIComponent(mid));
+            if (r.ok) TURN_TRIG.set(mid, await r.json());
+            else if (r.status === 404) TURN_TRIG.set(mid, null);
+        } catch (e) { /* retried on the next refresh */ }
+        TURN_REQ.delete(mid);
+        if (SIMPLE) refreshCalls();
+    }
+
+    // turnText: one line of the first readable part
+    function turnText(parts) {
+        for (const p of parts || []) {
+            const t = p.kind === 'text' ? p.text : p.kind === 'tool' ? (p.output || p.input || p.tool) : '';
+            if (t && String(t).trim()) return String(t).replace(/\s+/g, ' ').trim().slice(0, 300);
+        }
+        return '';
+    }
+
+    function turnsTable(calls) {
+        TURNS = buildTurns(calls);
+        VISIBLE = [];
+        const live = calls[calls.length - 1].mid;
+        let mD = 1, mC = 1;
+        for (const t of TURNS) { if (t.dur > mD) mD = t.dur; if (t.ctx > mC) mC = t.ctx; }
+        const bar = (v, m) => `<span class="vbar"><span style="width:${v > 0 ? Math.max(2, v / m * 100) : 0}%"></span></span>`;
+        const rows = TURNS.map((t, i) => {
+            const fm = calls[t.first].mid, lm = calls[t.last].mid;
+            turnTrig(fm, fm === live);
+            turnTrig(lm, lm === live);
+            const pj = TURN_TRIG.get(fm), rj = TURN_TRIG.get(lm);
+            const you = pj === undefined ? '…' : turnText(pj && pj.parts) || '—';
+            const ai = rj === undefined ? '…' : turnText(rj && rj.reply) || '—';
+            return `<tr onclick="showTurn(${i})">
+  <td class="num">${t.k}</td>
+  <td class="ttext tyou" title="${esc(you)}">${humIcon(t.hu || 'text')}${esc(you)}</td>
+  <td class="num sep">${bar(t.ctx, mC)}<b class="ctxsize">${fmt(t.ctx)}</b></td>
+  <td class="num sep" title="${esc(tr('turn.dur.tip'))}">${durCell(t.dur, mD, 'ai')}</td>
+  <td class="ttext tai sep" title="${esc(ai)}">${t.ask ? askIcon() : botIcon()}${esc(ai)}</td></tr>`;
+        }).join('');
+        const th = (l, tip, cls) => `<th${cls ? ` class="${cls}"` : ''} title="${esc(tip)}">${l}</th>`;
+        return `<table class="calls turns"><thead><tr>${th(tr('calls.th.num'), tr('turn.num.tip'))}${th(tr('turn.th.you'), tr('turn.th.you.tip'))}${th(tr('calls.th.ctx'), tr('turn.ctx.tip'), 'sep')}${th(tr('calls.th.dur'), tr('turn.dur.tip'), 'sep')}${th(tr('turn.th.ai'), tr('turn.th.ai.tip'), 'sep')}</tr></thead>
+  <tbody><tr class="gap"><td colspan="5"></td></tr>${rows}</tbody>
+</table>${callsLegend()}`;
+    }
+
+    // showTurn: your message, the time the AI took as a separator, its reply
+    async function showTurn(i) {
+        const t = TURNS[i];
+        if (!t) return;
+        curCall = -1;
+        curTurn = i;
+        CTX_MODAL = false;
+        const m = document.querySelector('#modal');
+        m.classList.remove('ctxmode');
+        m.hidden = false;
+        document.querySelector('#cnav-prev').classList.add('disabled');
+        document.querySelector('#cnav-next').classList.add('disabled');
+        document.querySelector('#modal-head').innerHTML = `<span>${tr('turn.head', {k: t.k, total: TURNS.length, dur: dur(t.dur), n: t.n, ctx: fmt(t.ctx)})}</span><button id="modal-close" onclick="modalClose()">✕</button>`;
+        const body = document.querySelector('#modal-body');
+        body.innerHTML = tr('loading');
+        const get = async mid => {
+            if (TURN_TRIG.has(mid)) return TURN_TRIG.get(mid);
+            const r = await fetch('/api/trigger/' + encodeURIComponent(mid));
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        };
+        try {
+            const [pj, rj] = await Promise.all([get(CALLS[t.first].mid), get(CALLS[t.last].mid)]);
+            if (curTurn !== i) return;
+            let h = `<div class="tblock"><div class="lbl">${t.hu ? humIcon(t.hu) : ''}${tr('turn.you')}</div></div>`;
+            h += ((pj && pj.parts) || []).map(p => trigPartHtml(p)).join('') || `<div class="empty">${tr('trig.empty')}</div>`;
+            h += `<div class="turnsep"><span class="dvbar"><span class="ai" style="width:100%"></span></span><b>${dur(t.dur)}</b><span>${tr('turn.work', {n: t.n})}</span></div>`;
+            h += `<div class="tblock reply"><div class="lbl">${t.ask ? askIcon() : ''}${tr('turn.ai')}</div></div>`;
+            h += ((rj && rj.reply) || []).map(p => trigPartHtml(p, 'reply')).join('') || `<div class="empty">${tr('turn.noreply')}</div>`;
+            body.innerHTML = h;
+        } catch (e) {
+            if (curTurn === i) body.innerHTML = `<div class="empty">${tr('load.fail', {msg: esc(e.message)})}</div>`;
+        }
+    }
+
     function callsTable(calls) {
         if (!calls.length) {
             VISIBLE = [];
             return `<div class="empty">${tr('calls.empty')}</div>`;
         }
+        if (SIMPLE) return turnsTable(calls);
         const byMid = new Map();
         SEGS.forEach((x, i) => {
             if (!x.mid) return;
@@ -4640,10 +4825,11 @@
             if (w && w.end - w.start > segMax) segMax = w.end - w.start;
         });
         if (k === 'dur') for (const r of vis) if (r.dur > segMax) segMax = r.dur;
-        // simple mode shows no waits or tool runs: scale by the calls it lists
+        // simple mode shows no waits or tool runs: scale by the durations it
+        // lists (the step one when sorted by duration, else the call's own)
         if (SIMPLE) {
             segMax = 1;
-            for (const r of vis) segMax = Math.max(segMax, r.dur || 0, calls[r.n - 1].dur || 0);
+            for (const r of vis) segMax = Math.max(segMax, (k === 'dur' ? r.dur : calls[r.n - 1].dur) || 0);
         }
         // newest first: the wait before a call goes under it, unlisted spans on top;
         // waits sit between calls, so a sort by value drops them
@@ -5435,6 +5621,7 @@
 
     function modalClose() {
         curCall = -1;
+        curTurn = -1;
         CTX_MODAL = false;
         const m = document.querySelector('#modal');
         m.hidden = true;
@@ -5509,8 +5696,11 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             h += `<div class="tblock reply"><div class="lbl">${askIcon()}${tr('trig.reply')}</div></div>`;
             for (const p of j.reply) h += trigPartHtml(p, 'reply');
         }
-        const lbl = j.case === 'user' ? tr('trig.user')
-            : j.case === 'assistant' ? tr('trig.assistant')
+        // Claude writes tool results as "user" lines: when the call was not
+        // started by you and its input is only tool output, say so
+        const toolsOnly = (j.parts || []).length > 0 && j.parts.every(p => p.kind === 'tool');
+        const lbl = j.case === 'user' && !(toolsOnly && !(c && c.hu)) ? tr('trig.user')
+            : j.case === 'user' || j.case === 'assistant' ? tr('trig.assistant')
             : tr('trig.start');
         h += `<div class="tblock"><div class="lbl">${c && c.hu ? humIcon(c.hu) : ''}${lbl}</div></div>`;
         if (c && c.n === 1) h += `<div class="tblock"><button class="fbtn" id="ccompbtn" title="${esc(tr('ctx.btn.tip'))}" onclick="ctxShow(${CALLS.indexOf(c)})">🥧 ${tr('ctx.btn')}</button><div id="ccompbox"></div></div>`;
@@ -5962,14 +6152,14 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
 
     // SPLIT: the calls pane width in % per mode (null = default), set by
     // dragging the splitter; simple mode has three columns, so it starts narrower
-    const SPLIT_DEF = {full: null, simple: 30};
+    const SPLIT_DEF = {full: null, simple: 45};
     let SPLIT = {full: null, simple: null};
     try { Object.assign(SPLIT, JSON.parse(localStorage.getItem('split') || '{}')); } catch (e) { /* bad or no value */ }
     const splitMode = () => SIMPLE ? 'simple' : 'full';
 
     function applySplit() {
         const main = document.querySelector('main'), w = SPLIT[splitMode()] ?? SPLIT_DEF[splitMode()];
-        if (!main) return;
+        if (!main || !main.style || typeof main.style.setProperty !== 'function' || typeof main.style.removeProperty !== 'function') return;
         if (w == null) {
             main.style.removeProperty('--detailw');
             main.style.removeProperty('--detailmin');
@@ -6000,6 +6190,10 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         refreshCalls();
     });
 
+    // aisdTheme lives in <head> (applied before the first paint); the page
+    // script must also run without it
+    const themeNow = () => typeof aisdTheme === 'function' ? aisdTheme() : 'auto';
+
     function themeBtnTitle() {
         const light = document.documentElement.dataset.theme === 'light';
         document.querySelector('#themebtn').title = tr(light ? 'theme.to.dark' : 'theme.to.light');
@@ -6008,7 +6202,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     document.querySelector('#themebtn').addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
         try { localStorage.setItem('theme', next); } catch (e) { /* storage unavailable */ }
-        aisdTheme();
+        themeNow();
         themeBtnTitle();
     });
 
@@ -6070,7 +6264,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         syncAlertBtns();
         buildSoundPicker();
         buildLangSwitcher();
-        aisdTheme();
+        themeNow();
         themeBtnTitle();
         applySimple();
         syncUpd();

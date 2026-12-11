@@ -20,7 +20,16 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.10</b></p>
+  <change-notes><![CDATA[<p><b>3.4.11</b></p>
+    <ul>
+      <li>Simple mode: a switch in the top-right corner trims both tables to duration, context and price;
+        the AI calls list keeps only the calls you triggered or where the AI asked you</li>
+      <li>Light and dark themes, switched by the sun/moon button; the OS theme is the default</li>
+      <li>Session tree: each bar now sits right before its own number</li>
+      <li>Auto-refresh every 2 s; the refresh control and the alert toggles moved out of the header
+        (alerts are in the settings menu), Export moved to the sessions title bar</li>
+    </ul>
+    <p><b>3.4.10</b></p>
     <ul>
       <li>Export: the dialog lists the sessions the filtered session list shows (what you see is what
         you export), instead of favourites + updated in the last hour</li>
