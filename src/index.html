@@ -328,6 +328,22 @@
             user-select: none
         }
 
+        /* simple mode: tables keep duration, context and price */
+        body.simple .node > .badge, body.simple .thead .thmodel, body.simple .v-tok,
+        body.simple #grp-filter, body.simple #grp-hl, body.simple .dstick,
+        /* sessions: duration and context keep bars, $ is a number */
+        body.simple .node .v-money .vbar, .node .vbar.dur {
+            display: none
+        }
+
+        body.simple .node .vbar.dur {
+            display: inline-block
+        }
+
+        body.simple .v-dur {
+            width: calc(5ch + 28px)
+        }
+
         /* theme button shows the theme a click switches to */
         #themebtn .moon, :root[data-theme=light] #themebtn .sun {
             display: none
@@ -867,8 +883,8 @@
         }
 
         #detail {
-            width: 44%;
-            min-width: 300px;
+            width: var(--detailw, 44%);
+            min-width: var(--detailmin, 300px);
             border-left: 1px solid var(--line);
             display: flex;
             flex-direction: column;
@@ -1507,6 +1523,19 @@
 
         .treehead #expbtn {
             margin-left: auto
+        }
+
+        /* the mode switch must stand out */
+        #simplebtn {
+            background: #ff9e1a;
+            border-color: #ff9e1a;
+            color: #1a1a1a;
+            font-weight: 700
+        }
+
+        #simplebtn:hover {
+            background: #ffb547;
+            border-color: #ffb547
         }
 
         .ptitle {
@@ -2916,7 +2945,7 @@
         <div class="dbsrcs" id="dbsrcs"></div>
         </div>
     </div></span>
-    <span id="offline" class="offline" hidden></span><button class="rbtn" id="refresh" hidden><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">2</span></button><button class="rbtn" id="themebtn"><svg class="ricon moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.3A6 6 0 0 1 5.7 2.4a6 6 0 1 0 7.9 7.9z" fill="currentColor"/></svg><svg class="ricon sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M3 13l1.3-1.3M11.7 4.3L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div></header>
+    <span id="offline" class="offline" hidden></span><button class="rbtn" id="refresh" hidden><svg class="ricon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.7 1.4v3.5h-3.5z" fill="currentColor"/></svg><span id="refnum">2</span></button><button class="rbtn" id="themebtn"><svg class="ricon moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.3A6 6 0 0 1 5.7 2.4a6 6 0 1 0 7.9 7.9z" fill="currentColor"/></svg><svg class="ricon sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M3 13l1.3-1.3M11.7 4.3L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button class="fbtn" id="simplebtn"></button></div></header>
 <main>
     <div id="treepane">
         <div class="treehead"><div class="ptitle" id="treetitle"></div><button class="fbtn" id="expbtn" onclick="expOpen()"></button></div>
@@ -2998,7 +3027,7 @@
     // config dir (/api/settings) and inlines it above; it runs before any other
     // script, so the code below reads it from localStorage as before.
     (function () {
-        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang', 'theme'];
+        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang', 'theme', 'simple', 'split'];
         const synced = k => SYNC_KEYS.includes(k) || k.startsWith('db.path');
         let ls, srv;
         try { ls = window.localStorage; ls.length; } catch (e) { return; }
@@ -3059,7 +3088,7 @@
 </script>
 <script src="/i18n.js"></script>
 <script>
-    let TREE = [], CALLS = [], VISIBLE = [], sel = null, VMAX = {ctx: 0, tok: 0, money: 0},
+    let TREE = [], CALLS = [], VISIBLE = [], sel = null, VMAX = {ctx: 0, tok: 0, money: 0, dur: 0},
         sortKey = null, sortAsc = false, ORDER = new Map(), COLLAPSED = new Set(), EXPANDED = new Set();
     const tr = I18N.tr;
 
@@ -3496,7 +3525,7 @@
                 models: [...treeFilter.models], providers: [...treeFilter.providers], dirs: [...treeFilter.dirs]
             });
             localStorage.setItem(SET_KEY, JSON.stringify({v: 2, tree, call: callFilter, hot: HOT, rec: REC, span: SPAN,
-                chk: {only: CHK.only, marked: [...CHK.marked]}, names: SNAME, cost: COST, mcost: MCOST, segc: SEG_COLLAPSED, segmin: SEG_MIN, csort: CSORT}));
+                chk: {only: CHK.only, marked: [...CHK.marked]}, names: SNAME, cost: COST, mcost: MCOST, segmin: SEG_MIN, csort: CSORT}));
         } catch (e) { /* storage unavailable — ignore */ }
     }
 
@@ -3543,7 +3572,6 @@
                 const scale = s.span.scale;
                 SPAN = {scale, live: !!scale && !!s.span.live, from: s.span.from, to: s.span.to};
             }
-            SEG_COLLAPSED = s.segc === true;
             if (s.segmin && typeof s.segmin.sec === 'number') SEG_MIN = {on: s.segmin.on !== false, sec: s.segmin.sec};
             if (s.csort && typeof s.csort.key === 'string') CSORT = {key: s.csort.key, asc: !!s.csort.asc};
             if (s.chk) CHK = Object.assign({only: false, marked: new Set(s.chk.marked || [])}, {only: !!s.chk.only});
@@ -4409,20 +4437,21 @@
         const roots = sorted(filtered.filter(s => treeSpanVisible(s, SPAN.from, SPAN.to)
             && (!REC.only || treeRecentVisible(s, NOW - REC.win * 60 * 1000))));
         const HEARTS = heartSizes(roots);
-        let mc = 0, mt = 0, mm = 0;
+        let mc = 0, mt = 0, mm = 0, md = 0;
         (function scan(ns) {
             for (const x of ns) {
                 if (x.maxctx > mc) mc = x.maxctx;
+                if (x.dur > md) md = x.dur;
                 const te = tokEqOf(x.subtree), mo = costNode(x);
                 if (te > mt) mt = te;
                 if (mo > mm) mm = mo;
                 scan(x.children);
             }
         })(roots);
-        VMAX = {ctx: mc, tok: mt, money: mm};
-        const th = (k, lbl, tip) => `<span class="val${k === 'time' ? ' v-idx' : k === 'ctx' ? ' v-ctx' : k === 'tok' ? ' v-tok' : k === 'money' ? ' v-money' : ''} th${sortKey === k ? ' active' + (sortAsc ? ' asc' : '') : ''}" title="${tip}" onclick="setSort('${k}')"><span class="thl">${lbl}</span></span>`;
+        VMAX = {ctx: mc, tok: mt, money: mm, dur: md};
+        const th = (k, lbl, tip) => `<span class="val${k === 'time' ? ' v-idx' : k === 'dur' ? ' v-dur' : k === 'ctx' ? ' v-ctx' : k === 'tok' ? ' v-tok' : k === 'money' ? ' v-money' : ''} th${sortKey === k ? ' active' + (sortAsc ? ' asc' : '') : ''}" title="${tip}" onclick="setSort('${k}')"><span class="thl">${lbl}</span></span>`;
         const thc = (cls, lbl, tip) => `<span class="thc ${cls}" title="${esc(tip)}">${lbl}</span>`;
-        h += `<div class="thead"><span class="chkcol"></span><span class="hlead"></span>${th('time', tr('tree.th.time'), tr('tree.th.time.tip'))}${thc('grow', tr('tree.th.session'), tr('tree.th.session.tip'))}${thc('', tr('tree.th.model'), tr('tree.th.model.tip'))}<span class="vals">${th('dur', tr('tree.th.dur'), tr('tree.th.dur.tip'))}${th('ctx', tr('tree.th.ctx'), tr('tree.th.ctx.tip'))}${th('tok', tr('tree.th.spent'), tr('tree.th.spent.tip'))}${th('money', tr('tree.th.money'), tr('tree.th.money.tip'))}</span></div>`;
+        h += `<div class="thead"><span class="chkcol"></span><span class="hlead"></span>${th('time', tr('tree.th.time'), tr('tree.th.time.tip'))}${thc('grow', tr('tree.th.session'), tr('tree.th.session.tip'))}${thc('thmodel', tr('tree.th.model'), tr('tree.th.model.tip'))}<span class="vals">${th('dur', tr('tree.th.dur'), tr('tree.th.dur.tip'))}${th('ctx', tr('tree.th.ctx'), tr('tree.th.ctx.tip'))}${th('tok', tr('tree.th.spent'), tr('tree.th.spent.tip'))}${th('money', tr('tree.th.money'), tr('tree.th.money.tip'))}</span></div>`;
         let groups = 0;
         SHOWN = {roots: 0, total: TREE.length};
         SHOWN_IDS = new Set();
@@ -4483,6 +4512,7 @@
         const own = tokEqOf(s);
         const money = costNode(s);
         const ownMoney = costOf(s);
+        const durPct = VMAX.dur && s.dur > 0 ? Math.max(2, s.dur / VMAX.dur * 100) : 0;
         const ctxPct = VMAX.ctx && s.maxctx ? Math.max(2, s.maxctx / VMAX.ctx * 100) : 0;
         const tokPct = VMAX.tok && spent ? Math.max(2, spent / VMAX.tok * 100) : 0;
         const monPct = VMAX.money && money ? Math.max(2, money / VMAX.money * 100) : 0;
@@ -4509,7 +4539,7 @@
     <span class="tgl${hasSub ? ' on' : ''}"${hasSub ? ` title="${esc(tr('node.toggle.tip'))}"` : ''}>${hasSub ? (open ? '−' : '+') : ''}</span>
     <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
     ${s.model ? `<span class="badge">${esc(modelName(s.model))}</span>` : ''}
-    <span class="vals"><span class="val v-dur" title="${tr('node.dur.tip')}">${s.dur < 0 ? '' : dur(s.dur)}</span><span class="val v-ctx" title="${tr('node.ctx.tip')}">${s.maxctx ? `<span class="vbar"><span style="width:${ctxPct}%"></span></span><span class="ctxsize">${fmt(s.maxctx)}</span>` : ''}</span></span><span class="val v-tok" title="${spentTip}"><span class="vbar amber"><span style="width:${spent ? tokPct : 0}%"></span></span><b>${fmt(spent)}</b>${hasKids ? `<span class="own-part">(${fmt(own)})</span>` : ''}</span><span class="val v-money" title="${moneyTip}"><span class="vbar green"><span style="width:${money ? monPct : 0}%"></span></span><b>${fmtMoney(money)}</b>${hasKids ? `<span class="own-part">(${fmtMoney(ownMoney)})</span>` : ''}</span></span></div>`;
+    <span class="vals"><span class="val v-dur" title="${tr('node.dur.tip')}">${s.dur < 0 ? '' : `<span class="vbar dur"><span style="width:${durPct}%"></span></span>${dur(s.dur)}`}</span><span class="val v-ctx" title="${tr('node.ctx.tip')}">${s.maxctx ? `<span class="vbar"><span style="width:${ctxPct}%"></span></span><span class="ctxsize">${fmt(s.maxctx)}</span>` : ''}</span></span><span class="val v-tok" title="${spentTip}"><span class="vbar amber"><span style="width:${spent ? tokPct : 0}%"></span></span><b>${fmt(spent)}</b>${hasKids ? `<span class="own-part">(${fmt(own)})</span>` : ''}</span><span class="val v-money" title="${moneyTip}"><span class="vbar green"><span style="width:${money ? monPct : 0}%"></span></span><b>${fmtMoney(money)}</b>${hasKids ? `<span class="own-part">(${fmtMoney(ownMoney)})</span>` : ''}</span></span></div>`;
         if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav)).join('')}</ul>`;
         return h + '</li>';
     }
@@ -4580,8 +4610,9 @@
         const kids = segsByCall(), found = visibleCallRows(calls, callFilter, c => when(c.time));
         // the first call always stays: it carries the context pie, and a
         // subagent's first call is short and not human-triggered, so SEG_MIN
-        // would hide it
-        const vis = found.filter(r => r.n === 1 || callShown(calls[r.n - 1], kids));
+        // would hide it. Simple mode keeps only the calls you triggered (green)
+        // and the ones where the AI asked you (purple).
+        const vis = found.filter(r => r.n === 1 || (SIMPLE ? !!(r.hu || r.ask) : callShown(calls[r.n - 1], kids)));
         vis.forEach(r => {
             r.dur = stepDur(calls[r.n - 1], byMid.get(r.mid));
             r.tokeq = tokEqOf(r);
@@ -4609,9 +4640,14 @@
             if (w && w.end - w.start > segMax) segMax = w.end - w.start;
         });
         if (k === 'dur') for (const r of vis) if (r.dur > segMax) segMax = r.dur;
+        // simple mode shows no waits or tool runs: scale by the calls it lists
+        if (SIMPLE) {
+            segMax = 1;
+            for (const r of vis) segMax = Math.max(segMax, r.dur || 0, calls[r.n - 1].dur || 0);
+        }
         // newest first: the wait before a call goes under it, unlisted spans on top;
         // waits sit between calls, so a sort by value drops them
-        const rev = k === 'num' && !CSORT.asc, chrono = !k || k === 'num', tail = (kids[''] || []).map(i => segRow(i, segMax)).join('');
+        const rev = k === 'num' && !CSORT.asc, chrono = !k || k === 'num', tail = SIMPLE ? '' : (kids[''] || []).map(i => segRow(i, segMax)).join('');
         let rows = rev ? tail : '';
         vis.forEach(r => {
             const w = waitSpan(calls, r.n - 1);
@@ -4625,14 +4661,16 @@
   <td class="num sep">${callSearch(calls, r.n - 1, byMid) ? searchIcon('calls.search.tip') : ''}${k === 'dur' && r.dur !== (calls[r.n - 1].dur || 0)
         ? durCell(r.dur, segMax, 'ai', tr('calls.dur.step.tip', {t: dur(r.dur), c: dur(calls[r.n - 1].dur || 0)}))
         : durCell(calls[r.n - 1].dur || 0, segMax, 'ai')}</td>
-  <td class="num sep">${bar(r.ctx, mCtx)}<b class="ctxsize">${fmt(r.ctx)}</b></td>
-  <td class="num">${bar(r.delta, mD)}${fmt(r.delta)}</td>
-  <td class="num">${bar(r.out, mOut)}${fmt(r.out)}</td>
-  <td class="num">${bar(r.reason, mRn)}${fmt(r.reason)}</td>
-  <td class="num sep">${bar(r.in, mIn)}${fmt(r.in)}</td>
-  <td class="num">${bar(r.cr, mCr)}${fmt(r.cr)}</td>
-  <td class="num sep">${bar(r.tokeq, mTq, 'amber')}${fmt(r.tokeq)}</td>
-  <td class="num">${bar(r.money, mMon, 'green')}${fmtMoney(r.money)}</td></tr>`;
+  ${[
+    ['ctx', `<td class="num sep">${bar(r.ctx, mCtx)}<b class="ctxsize">${fmt(r.ctx)}</b></td>`],
+    ['delta', `<td class="num">${bar(r.delta, mD)}${fmt(r.delta)}</td>`],
+    ['out', `<td class="num">${bar(r.out, mOut)}${fmt(r.out)}</td>`],
+    ['reason', `<td class="num">${bar(r.reason, mRn)}${fmt(r.reason)}</td>`],
+    ['in', `<td class="num sep">${bar(r.in, mIn)}${fmt(r.in)}</td>`],
+    ['cr', `<td class="num">${bar(r.cr, mCr)}${fmt(r.cr)}</td>`],
+    ['tokeq', `<td class="num sep">${bar(r.tokeq, mTq, 'amber')}${fmt(r.tokeq)}</td>`],
+    ['money', `<td class="num">${bar(r.money, mMon, 'green')}${fmtMoney(r.money)}</td>`]
+  ].filter(([key]) => callColShown(key)).map(([, td]) => td).join('')}</tr>`;
             if (open) rows += ks.map(i => segRow(i, segMax)).join('');
             if (rev) rows += wr;
         });
@@ -4648,10 +4686,10 @@
             ['cr', tr('calls.th.cr'), tr('calls.th.cr.tip'), ''],
             ['tokeq', tr('calls.th.tokeq'), tr('calls.th.tokeq.tip'), 'sep'],
             ['money', tr('calls.th.money'), tr('calls.th.money.tip'), '']
-        ];
+        ].filter(h => callColShown(h[0]));
         const thCls = h => ['srt', h[3], k === h[0] ? 'active' + (CSORT.asc ? ' asc' : '') : ''].filter(Boolean).join(' ');
         return `${callsCharts(calls)}${segSwitch()}<table class="calls"><thead><tr>${heads.map(h => `<th class="${thCls(h)}" title="${h[2]}\n${tr('calls.th.sort.tip')}" onclick="setCallSort('${h[0]}')">${h[1]}</th>`).join('')}</tr></thead>
-  <tbody><tr class="gap"><td colspan="10"></td></tr>${rows}</tbody>
+  <tbody><tr class="gap"><td colspan="${heads.length}"></td></tr>${rows}</tbody>
 </table>${callsLegend()}`;
     }
 
@@ -4732,18 +4770,18 @@
         return end > start ? {kind: 'human', start, end} : null;
     }
 
-    const segShown = x => !SEG_MIN.on || x.end - x.start >= SEG_MIN.sec * 1000;
+    const segShown = x => !segMinOn() || x.end - x.start >= SEG_MIN.sec * 1000;
 
     // callShown hides an AI call shorter than SEG_MIN too, unless its duration
     // is unknown, it was triggered by the human or asks them a question, or it
     // carries a sub-row long enough to show (kids from segsByCall).
-    const callShown = (c, kids) => !SEG_MIN.on || !(c.dur > 0) || c.dur >= SEG_MIN.sec * 1000 || !!c.hu || !!c.ask || !!(kids[c.mid] || []).length;
+    const callShown = (c, kids) => !segMinOn() || !(c.dur > 0) || c.dur >= SEG_MIN.sec * 1000 || !!c.hu || !!c.ask || !!(kids[c.mid] || []).length;
 
     // waitRow is the wait before calls[i] drawn like a tool sub-row, at the
     // end of the previous call's sub-rows.
     function waitRow(i, w, mx) {
         const d = w.end - w.start;
-        return `<tr class="segrow" data-go="w:${esc(CALLS[i].mid)}" onclick="waitDlg(${i}, event)" title="${tr('calls.wait.tip')}"><td class="num">${segIcon('human')}</td><td class="num sep">${durCell(d, mx, 'human')}</td><td colspan="8" class="sep">${tr('calls.chart.human')}</td></tr>`;
+        return `<tr class="segrow" data-go="w:${esc(CALLS[i].mid)}" onclick="waitDlg(${i}, event)" title="${tr('calls.wait.tip')}"><td class="num">${segIcon('human')}</td><td class="num sep">${durCell(d, mx, 'human')}</td><td colspan="${callCols() - 2}" class="sep">${tr('calls.chart.human')}</td></tr>`;
     }
 
     function waitDlg(i, ev) {
@@ -4770,7 +4808,7 @@
     // segDlg with the details.
     function segRow(i, mx) {
         const x = SEGS[i], d = x.end - x.start, rt = ` title="${tr('calls.seg.details')}"`;
-        return `<tr class="segrow" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && segSearchOnly(x) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x))}</td><td colspan="8" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${x.run ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
+        return `<tr class="segrow" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && segSearchOnly(x) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x))}</td><td colspan="${callCols() - 2}" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${x.run ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
     }
 
     function segDlg(i, ev) {
@@ -4979,11 +5017,12 @@
         document.querySelector('#segdlg').hidden = true;
     }
 
-    // Sub-rows follow SEG_COLLAPSED (the switch above the table, saved with the
-    // settings); SEG_FLIP holds the calls opened anyway to show a chart click.
+    // Sub-rows (tool runs, waits) are open in full mode and gone in simple mode;
+    // SEG_FLIP holds the calls whose rows were closed (none yet, kept for segSetOpen).
     // SEG_MIN hides sub-rows and AI calls shorter than sec seconds from the
-    // table (the chart still draws them); saved with the settings.
-    let SEG_COLLAPSED = false, SEG_FLIP = new Set(), SEG_MIN = {on: true, sec: 5};
+    // table (the chart still draws them); saved with the settings; off in simple mode.
+    let SEG_FLIP = new Set(), SEG_MIN = {on: true, sec: 5};
+    const segMinOn = () => SEG_MIN.on && !SIMPLE;
 
     function segMinSet(on, sec) {
         SEG_MIN = {on, sec: sec >= 0 ? sec : SEG_MIN.sec};
@@ -4991,17 +5030,10 @@
         refreshCalls();
     }
 
-    const segIsOpen = mid => SEG_COLLAPSED === SEG_FLIP.has(mid);
+    const segIsOpen = mid => !SIMPLE && !SEG_FLIP.has(mid);
 
     function segSetOpen(mid, on) {
         if (segIsOpen(mid) !== on) SEG_FLIP.has(mid) ? SEG_FLIP.delete(mid) : SEG_FLIP.add(mid);
-    }
-
-    function segAll(collapsed) {
-        SEG_COLLAPSED = collapsed;
-        SEG_FLIP = new Set();
-        saveSettings();
-        refreshCalls();
     }
 
     // Start context: the first call's context, what the model received before
@@ -5056,7 +5088,8 @@
     function segSwitch() {
         const segs = SEGS.some(x => x.mid), tile = TILE_IN_CHART ? '' : startTile();
         if (!segs && !CALLS.some(c => c.dur > 0)) return tile ? `<div class="segbar">${tile}</div>` : '';
-        return `<div class="segbar">${tile}${segs ?`<label class="segsw" title="${tr('calls.seg.collapse.tip')}"><input type="checkbox"${SEG_COLLAPSED ? ' checked' : ''} onchange="segAll(this.checked)">${tr('calls.seg.collapse')}</label>` : ''}<label class="segsw" title="${tr('calls.seg.short.tip')}"><input type="checkbox"${SEG_MIN.on ? ' checked' : ''} onchange="segMinSet(this.checked, SEG_MIN.sec)">${tr('calls.seg.short')}<input type="number" class="segsec" min="0" step="1" value="${SEG_MIN.sec}" onclick="event.stopPropagation()" onchange="segMinSet(SEG_MIN.on, parseFloat(this.value))">${tr('calls.seg.short.unit')}</label></div>`;
+        if (SIMPLE) return '';
+        return `<div class="segbar">${tile}<label class="segsw" title="${tr('calls.seg.short.tip')}"><input type="checkbox"${SEG_MIN.on ? ' checked' : ''} onchange="segMinSet(this.checked, SEG_MIN.sec)">${tr('calls.seg.short')}<input type="number" class="segsec" min="0" step="1" value="${SEG_MIN.sec}" onclick="event.stopPropagation()" onchange="segMinSet(SEG_MIN.on, parseFloat(this.value))">${tr('calls.seg.short.unit')}</label></div>`;
     }
 
     function segOpen(i, ev) {
@@ -5919,6 +5952,54 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         }));
     }
 
+    // SIMPLE: tables show only duration, context and price (and the tree keeps
+    // its name, number, activity line and controls)
+    const SIMPLE_COLS = new Set(['num', 'dur', 'ctx']);
+    let SIMPLE = false;
+    try { SIMPLE = localStorage.getItem('simple') === '1'; } catch (e) { /* storage unavailable */ }
+    const callColShown = key => !SIMPLE || SIMPLE_COLS.has(key);
+    const callCols = () => SIMPLE ? SIMPLE_COLS.size : 10;
+
+    // SPLIT: the calls pane width in % per mode (null = default), set by
+    // dragging the splitter; simple mode has three columns, so it starts narrower
+    const SPLIT_DEF = {full: null, simple: 30};
+    let SPLIT = {full: null, simple: null};
+    try { Object.assign(SPLIT, JSON.parse(localStorage.getItem('split') || '{}')); } catch (e) { /* bad or no value */ }
+    const splitMode = () => SIMPLE ? 'simple' : 'full';
+
+    function applySplit() {
+        const main = document.querySelector('main'), w = SPLIT[splitMode()] ?? SPLIT_DEF[splitMode()];
+        if (!main) return;
+        if (w == null) {
+            main.style.removeProperty('--detailw');
+            main.style.removeProperty('--detailmin');
+        } else {
+            main.style.setProperty('--detailw', w + '%');
+            main.style.setProperty('--detailmin', '0');
+        }
+    }
+
+    function saveSplit(pct) {
+        SPLIT[splitMode()] = pct;
+        try { localStorage.setItem('split', JSON.stringify(SPLIT)); } catch (e) { /* storage unavailable */ }
+        applySplit();
+    }
+
+    function applySimple() {
+        applySplit();
+        document.body.classList.toggle('simple', SIMPLE);
+        const b = document.querySelector('#simplebtn');
+        b.textContent = tr(SIMPLE ? 'simple.simple' : 'simple.full'); // the current mode
+        b.title = tr(SIMPLE ? 'simple.to.full' : 'simple.to.simple');
+    }
+
+    document.querySelector('#simplebtn').addEventListener('click', () => {
+        SIMPLE = !SIMPLE;
+        try { localStorage.setItem('simple', SIMPLE ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+        applySimple();
+        refreshCalls();
+    });
+
     function themeBtnTitle() {
         const light = document.documentElement.dataset.theme === 'light';
         document.querySelector('#themebtn').title = tr(light ? 'theme.to.dark' : 'theme.to.light');
@@ -5991,6 +6072,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         buildLangSwitcher();
         aisdTheme();
         themeBtnTitle();
+        applySimple();
         syncUpd();
     }
 
@@ -6813,7 +6895,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     (() => {
         const sp = document.querySelector('#splitter'), main = document.querySelector('main'),
             detail = document.querySelector('#detail');
-        let drag = false;
+        let drag = false, pct = null;
         sp.addEventListener('mousedown', e => {
             drag = true;
             sp.classList.add('active');
@@ -6823,19 +6905,18 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         window.addEventListener('mousemove', e => {
             if (!drag) return;
             const r = main.getBoundingClientRect();
-            let pct = (r.right - e.clientX) / r.width * 100;
-            pct = Math.max(20, Math.min(80, pct));
-            detail.style.width = pct + '%';
-            detail.style.minWidth = '0';
+            pct = Math.round(Math.max(20, Math.min(80, (r.right - e.clientX) / r.width * 100)) * 10) / 10;
+            main.style.setProperty('--detailw', pct + '%');
+            main.style.setProperty('--detailmin', '0');
         });
         window.addEventListener('mouseup', () => {
+            if (drag && pct != null) saveSplit(pct);
+            pct = null;
             drag = false;
             sp.classList.remove('active');
             document.body.style.userSelect = ''
         });
-        sp.addEventListener('dblclick', () => {
-            detail.style.width = '44%'
-        });
+        sp.addEventListener('dblclick', () => saveSplit(null));
     })();
 </script>
 </body>
