@@ -504,3 +504,29 @@ func TestAvailabilityLivenessAndConcurrentReads(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// StartCtx is the ctx of the node's own first call, as /api/calls serves it;
+// an earlier call of a subagent does not count.
+func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
+	u1 := usage{Input: 100, Cached: 40, Output: 20, Total: 120}
+	u2 := usage{Input: 300, Cached: 200, Output: 10, Total: 310}
+	t2 := usage{Input: 400, Cached: 240, Output: 30, Total: 430}
+	u3 := usage{Input: 50, Output: 5, Total: 55}
+	p := makeProvider(t, map[string]string{
+		"sessions/root.jsonl":  meta("root", "") + context("model") + rich("root", "r1", u1, &u1, 1300) + rich("root", "r2", u2, &t2, 1400),
+		"sessions/child.jsonl": meta("child", "root") + context("model") + rich("child", "c1", u3, &u3, 1250),
+	})
+	tree, err := p.BuildTree(1500)
+	if err != nil || len(tree) != 1 || len(tree[0].Children) != 1 {
+		t.Fatalf("tree: %+v %v", tree, err)
+	}
+	for _, n := range []*provider.SessionNode{tree[0], tree[0].Children[0]} {
+		calls := mustCalls(t, p, n.ID)
+		if len(calls) == 0 || n.StartCtx != calls[0].Ctx {
+			t.Fatalf("%s startctx %d, calls %+v", n.ID, n.StartCtx, calls)
+		}
+	}
+	if tree[0].StartCtx != 100 || tree[0].MaxCtx != 300 || tree[0].Children[0].StartCtx != 50 {
+		t.Fatalf("startctx root %d (max %d), child %d", tree[0].StartCtx, tree[0].MaxCtx, tree[0].Children[0].StartCtx)
+	}
+}

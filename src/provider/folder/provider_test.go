@@ -126,3 +126,30 @@ func TestSetDataPathEmptyStopsReadingAFolder(t *testing.T) {
 		t.Fatalf("empty path must clear the folder: %v %q", err, p.DataPath())
 	}
 }
+
+// An export written before startctx existed gets it from its stored calls,
+// so the tree matches calls[0].ctx of /api/calls.
+func TestStartCtxFromExportedCalls(t *testing.T) {
+	dir := t.TempDir()
+	f := &File{Version: Version, Source: "opencode", Tree: tree(), Sessions: map[string]*SessionData{
+		"root": {Calls: []provider.CallRec{{Mid: "a", Ctx: 300}, {Mid: "b", Ctx: 900}}},
+		"kid":  {Calls: []provider.CallRec{{Mid: "c", Ctx: 40}}},
+	}}
+	if _, err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	p := New()
+	if err := p.SetDataPath(dir); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := p.BuildTree(0)
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("tree: %v %v", nodes, err)
+	}
+	for _, n := range []*provider.SessionNode{nodes[0], nodes[0].Children[0]} {
+		calls, _ := p.SessionCalls(n.ID)
+		if n.StartCtx == 0 || n.StartCtx != calls[0].Ctx {
+			t.Fatalf("%s startctx %d, calls %+v", n.ID, n.StartCtx, calls)
+		}
+	}
+}

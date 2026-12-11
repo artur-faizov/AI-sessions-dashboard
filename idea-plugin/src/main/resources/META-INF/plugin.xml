@@ -20,7 +20,14 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.6</b></p>
+  <change-notes><![CDATA[<p><b>3.4.7</b></p>
+    <ul>
+      <li>Start context: a pie of the first call's context (system prompt, tools, instructions, skills) sits
+        left of the session timeline; click it for the breakdown</li>
+      <li>Sessions whose start context exceeds a threshold (50k by default, set next to the context
+        highlight) get an orange-yellow hazard stripe in the tree and on their first call</li>
+    </ul>
+    <p><b>3.4.6</b></p>
     <ul>
       <li>opencode: the context composition of a session's first call can now show the real system
         prompt, instruction files, skills and every tool. "Capture exact prefix" runs opencode 2.x once

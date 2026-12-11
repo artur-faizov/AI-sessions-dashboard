@@ -180,6 +180,7 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 		if s.first > 0 && s.last > s.first {
 			n.Dur = provider.ActiveDur(s.last-s.first, s.calls)
 		}
+		n.StartCtx = provider.StartCtx(s.calls) // s.calls is time-sorted, as SessionCalls returns it
 		for _, c := range s.calls {
 			n.In += c.In
 			n.Out += c.Out

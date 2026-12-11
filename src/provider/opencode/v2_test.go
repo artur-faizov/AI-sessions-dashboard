@@ -296,3 +296,40 @@ func TestV2Context(t *testing.T) {
 		t.Fatal("only the first call has a context")
 	}
 }
+
+// StartCtx of every node is the ctx of its own first call as /api/calls
+// serves it, for both the v2 and the v1 layout.
+func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
+	p, _ := v2Fixture(t)
+	nodes := flatten(mustTree(t, p))
+	for _, id := range []string{"s1", "s2"} {
+		n := nodes[id]
+		if n == nil {
+			t.Fatalf("missing %s: %s", id, jdump(keys(nodes)))
+		}
+		calls, err := p.SessionCalls(id)
+		if err != nil || len(calls) == 0 {
+			t.Fatalf("calls of %s: %v %v", id, calls, err)
+		}
+		if n.StartCtx != calls[0].Ctx || n.StartCtx == 0 {
+			t.Fatalf("%s startctx %d, calls[0].ctx %d", id, n.StartCtx, calls[0].Ctx)
+		}
+	}
+	if nodes["s1"].StartCtx == nodes["s1"].MaxCtx {
+		t.Fatalf("s1 startctx %d should differ from maxctx", nodes["s1"].StartCtx)
+	}
+
+	pool, path := fixturePool(t)
+	defer pool.Close()
+	now := nowMS()
+	seedSession(t, pool, "n1", now, nil, "/d", nil, 0)
+	seedMsg(t, pool, "nu1", "n1", now-3000, "user", false)
+	seedMsg(t, pool, "na1", "n1", now-2000, "assistant", true)
+	seedMsg(t, pool, "na2", "n1", now-1000, "assistant", true)
+	p1 := activateDB(t, path)
+	n := flatten(mustTree(t, p1))["n1"]
+	calls, err := p1.SessionCalls("n1")
+	if err != nil || len(calls) == 0 || n == nil || n.StartCtx != calls[0].Ctx || n.StartCtx == 0 {
+		t.Fatalf("v1 startctx: node %+v calls %+v err %v", n, calls, err)
+	}
+}

@@ -175,3 +175,39 @@ func TestCallsOTelGrowingExport(t *testing.T) {
 		t.Fatalf("maxctx = %d", n.MaxCtx)
 	}
 }
+
+// StartCtx of every node (root and subagents) is the ctx of its own first
+// call as /api/calls serves it.
+func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
+	p, _ := fixtureRoot(t)
+	roots, err := p.BuildTree(fixtureNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonzero, seen := 0, 0
+	var walk func([]*provider.SessionNode)
+	walk = func(ns []*provider.SessionNode) {
+		for _, n := range ns {
+			calls, err := p.SessionCalls(n.ID)
+			if err != nil {
+				t.Fatalf("calls of %s: %v", n.ID, err)
+			}
+			want := int64(0)
+			if len(calls) > 0 {
+				want = calls[0].Ctx
+			}
+			if n.StartCtx != want {
+				t.Fatalf("%s startctx %d, calls[0].ctx %d", n.ID, n.StartCtx, want)
+			}
+			if n.StartCtx > 0 {
+				nonzero++
+			}
+			seen++
+			walk(n.Children)
+		}
+	}
+	walk(roots)
+	if nonzero == 0 || seen < 2 {
+		t.Fatalf("fixture checked %d nodes, %d with a start ctx", seen, nonzero)
+	}
+}

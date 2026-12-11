@@ -1183,7 +1183,9 @@ func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode
 		ByModel:  byModel,
 		Source:   "claude",
 	}
-	n.Dur = provider.ActiveDur(n.Dur, s.file.calls())
+	calls := s.file.calls()
+	n.Dur = provider.ActiveDur(n.Dur, calls)
+	n.StartCtx = provider.StartCtx(calls)
 	if s.isAgent {
 		agent := cmp.Or(s.meta.AgentType, "tool")
 		n.Agent = agent

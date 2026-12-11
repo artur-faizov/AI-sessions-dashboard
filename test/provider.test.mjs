@@ -242,3 +242,115 @@ test('a call that already has a capture, or is not capturable, does not start on
         assert.deepEqual(log, ['GET /api/context/opencode%3Am1']);
     }
 });
+
+// Start context: the first call's context, its tile next to the timeline and
+// the hazard stripe of sessions whose start context is above HOT.start.
+const nodeHtml = (html, id) => html.split('<li>').find(x => x.includes(`data-id="${id}"`)) || '';
+
+test('a tree row gets the hazard stripe only when its start context is above HOT.start', async () => {
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [
+        sess('claude', 'big', {startctx: 62000}), sess('claude', 'small', {startctx: 30000}), sess('claude', 'none'),
+    ]}});
+    await settle();
+    let html = ctx.els.get('#tree').innerHTML;
+    assert.match(nodeHtml(html, 'claude:big'), /<span class="startbar" data-alarm="start\.alarm" data-alarm2="start\.alarm\.sub"><\/span>/);
+    assert.ok(!nodeHtml(html, 'claude:small').includes('startbar'), 'below the threshold');
+    assert.ok(!nodeHtml(html, 'claude:none').includes('startbar'), 'unknown start context');
+    for (const off of ['null', '0']) {
+        vm.runInContext(`HOT.start = ${off}; render();`, ctx);
+        html = ctx.els.get('#tree').innerHTML;
+        assert.ok(!html.includes('startbar'), `HOT.start = ${off} turns the stripe off`);
+    }
+    vm.runInContext('HOT.start = 60; render();', ctx);
+    assert.ok(nodeHtml(ctx.els.get('#tree').innerHTML, 'claude:big').includes('startbar'));
+});
+
+const startRoutes = (o = {}) => ({
+    '/api/db': {sources: []},
+    '/api/tree': [sess('opencode', 's1', {startctx: 62000})],
+    '/api/calls/opencode%3As1': {calls: [
+        {mid: 'opencode:m1', time: 1700000000000, dur: 2000, in: 1, cr: 0, cw: 0, out: 0, reason: 0, ctx: 62000},
+        {mid: 'opencode:m2', time: 1700000005000, dur: 3000, in: 1, cr: 0, cw: 0, out: 0, reason: 0, ctx: 64000},
+    ]},
+    '/api/context/opencode%3Am1': {ctx: 62000, capturable: true, items: ctxItems},
+    ...o,
+});
+
+test('selecting a session flags call #1, draws the start tile and reads the composition once, never capturing', async () => {
+    const ctx = boot({routes: startRoutes()});
+    await settle();
+    await ctx.pick('opencode:s1');
+    await settle();
+    let html = ctx.els.get('#calls').innerHTML;
+    assert.equal(html.split('class="num startcell"').length - 1, 1, 'only row #1 carries the stripe');
+    assert.match(html, /<td class="num startcell"><span class="startbar" data-alarm/);
+    assert.equal(html.split('class="ctxtile').length - 1, 1, 'one tile, no duplicate entry');
+    assert.match(html, /<div class="drow"><button class="ctxtile start" onclick="ctxCall\(0\)" data-alarm="start\.alarm" data-alarm2="start\.tile\.tip">/);
+    assert.match(html, /<b class="ctxtot">62\.0k<\/b>/, 'the total is drawn on the pie');
+    assert.ok(html.includes('url(#ctxhatchm)'), 'the composition is drawn, inferred slices hatched');
+    assert.ok(!html.includes('ctxbtn'), 'the old button is gone');
+    assert.ok(html.includes('class="ctxic"'), 'row #1 keeps its pie icon');
+
+    // the refresh tick redraws but does not refetch the composition
+    await ctx.load();
+    await settle();
+    await ctx.load();
+    await settle();
+    const gets = ctx.fetchLog.filter(f => f.u.startsWith('/api/context/'));
+    assert.deepEqual(gets.map(f => f.u), ['/api/context/opencode%3Am1']);
+    assert.ok(!ctx.fetchLog.some(f => f.u.startsWith('/api/capture') || (f.init.method || 'GET') !== 'GET' && f.u.startsWith('/api/context')),
+        'selection never starts a capture');
+
+    // the tile's click opens the composition of call #1
+    const called = [];
+    ctx.ctxCall = i => called.push(i);
+    const onclick = /class="ctxtile[^"]*" onclick="([^"]+)"/.exec(ctx.els.get('#calls').innerHTML)[1];
+    vm.runInContext(onclick, ctx);
+    assert.deepEqual(called, [0]);
+});
+
+test('without a stored composition the tile is a grey disk with the total of call #1', async () => {
+    const ctx = boot({routes: startRoutes({'/api/context/opencode%3Am1': undefined})});
+    await settle();
+    vm.runInContext('HOT.start = 100;', ctx);
+    await ctx.pick('opencode:s1');
+    await settle();
+    const html = ctx.els.get('#calls').innerHTML;
+    assert.match(html, /<button class="ctxtile" onclick="ctxCall\(0\)" title="start\.tile\.tip">/, 'not flagged below the threshold');
+    assert.ok(html.includes('fill="#3a3e46"') && html.includes('<b class="ctxtot">62.0k</b>'));
+    assert.ok(!html.includes('startcell'), 'row #1 is not flagged below the threshold');
+    await ctx.load();
+    await settle();
+    assert.equal(ctx.fetchLog.filter(f => f.u.startsWith('/api/context/')).length, 1, 'a 404 is cached too');
+});
+
+test('a session without a timeline shows the tile in the segbar', async () => {
+    const routes = startRoutes();
+    routes['/api/calls/opencode%3As1'] = {calls: routes['/api/calls/opencode%3As1'].calls.map(c => ({...c, dur: 0}))};
+    const ctx = boot({routes});
+    await settle();
+    await ctx.pick('opencode:s1');
+    await settle();
+    const html = ctx.els.get('#calls').innerHTML;
+    assert.ok(!html.includes('class="drow"'), 'no timeline');
+    assert.match(html, /<div class="segbar"><button class="ctxtile start"/);
+    assert.equal(html.split('class="ctxtile').length - 1, 1);
+});
+
+test('saved highlight thresholds without a start threshold get the default 50', async () => {
+    const ctx = boot({
+        routes: {'/api/db': {sources: []}, '/api/tree': []},
+        stored: {'ttree-settings': JSON.stringify({v: 2, hot: {warn: 80, crit: 90, apply: true}})},
+    });
+    await settle();
+    assert.equal(vm.runInContext('JSON.stringify(HOT)', ctx), JSON.stringify({warn: 80, crit: 90, start: 50, apply: true}));
+    assert.equal(ctx.els.get('#hlstart').value, 50);
+
+    const off = boot({
+        routes: {'/api/db': {sources: []}, '/api/tree': []},
+        stored: {'ttree-settings': JSON.stringify({v: 2, hot: {warn: 80, crit: 90, start: null, apply: false}})},
+    });
+    await settle();
+    assert.equal(vm.runInContext('HOT.start', off), null, 'a cleared threshold stays off');
+    assert.equal(off.els.get('#hlstart').value, '');
+});

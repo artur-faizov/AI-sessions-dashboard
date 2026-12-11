@@ -1057,3 +1057,33 @@ func TestClaudePendingAPIRequestSegments(t *testing.T) {
 		t.Fatalf("spans left after the lines were written: %s", jdump(got))
 	}
 }
+
+// StartCtx is the ctx of the node's own first call, as /api/calls serves it,
+// and never comes from a subagent.
+func TestClaudeStartCtxMatchesFirstCall(t *testing.T) {
+	p := nestedAgentsFixture(t)
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"main": 10, "agent-a": 20, "agent-b": 50, "agent-c": 60, "agent-d": 70, "agent-f": 80}
+	var walk func(ns []*provider.SessionNode)
+	seen := 0
+	walk = func(ns []*provider.SessionNode) {
+		for _, n := range ns {
+			calls, err := p.SessionCalls(n.ID)
+			if err != nil || len(calls) == 0 {
+				t.Fatalf("calls of %s: %v %v", n.ID, calls, err)
+			}
+			if n.StartCtx != calls[0].Ctx || n.StartCtx != want[n.ID] {
+				t.Fatalf("%s startctx %d, calls[0].ctx %d, want %d", n.ID, n.StartCtx, calls[0].Ctx, want[n.ID])
+			}
+			seen++
+			walk(n.Children)
+		}
+	}
+	walk(roots)
+	if seen != len(want) {
+		t.Fatalf("checked %d nodes, want %d", seen, len(want))
+	}
+}
