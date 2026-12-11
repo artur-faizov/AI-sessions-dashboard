@@ -1,17 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { logic } from './page.mjs';
 
-// The pure filter logic lives inside index.html between marker comments.
-// This harness extracts that block and runs it in a sandbox, so the tests
-// always exercise the exact code shipped to the browser.
-const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-const block = /\/\/\s*FILTER-LOGIC-START([\s\S]*?)\/\/\s*FILTER-LOGIC-END/.exec(html);
-assert.ok(block, 'FILTER-LOGIC block not found in index.html');
-const mod = { exports: {} };
-vm.runInNewContext(block[1], { module: mod, console, SNAME: {} });
-const L = mod.exports;
+// The pure filter logic lives inside src/js/base.js and src/js/period.js between
+// marker comments. The harness (page.mjs logic()) runs those blocks in a sandbox,
+// so the tests always exercise the exact code shipped to the browser.
+const L = logic();
 
 const node = (o = {}) => ({
     id: 'n', parent: null, title: '(untitled)', agent: '', model: null, dir: '',
@@ -231,21 +225,6 @@ test('treeHotVisible: node or any descendant above warn or crit', () => {
     assert.equal(L.treeHotVisible(node({ maxctx: 999999 }), null, null), false);
 });
 
-test('treeRecentVisible: active, or node or any descendant updated since the window start', () => {
-    const since = 1000;
-    assert.equal(L.treeRecentVisible(node({ updated: 999 }), since), false);
-    assert.equal(L.treeRecentVisible(node({ updated: 1000 }), since), true);
-    assert.equal(L.treeRecentVisible(node({ updated: 10, active: true }), since), true);
-    assert.equal(L.treeRecentVisible(node({ updated: 10, children: [node({ updated: 2000 })] }), since), true);
-});
-
-test('recent-window slider: log scale 5 min..24 h, round trip, coarser rounding', () => {
-    assert.equal(L.recWinAt(0), 5);
-    assert.equal(L.recWinAt(1000), 24 * 60);
-    for (const m of [5, 15, 30, 45, 60, 180, 24 * 60]) assert.equal(L.recWinAt(L.recSliderPos(m)), m);
-    assert.equal(L.recWinAt(800) % 15, 0);
-});
-
 test('treeActiveVisible: node or any descendant active', () => {
     const root = node({ children: [node({ active: true })] });
     assert.equal(L.treeActiveVisible(root), true);
@@ -303,24 +282,19 @@ test('ecgPoints: no beats = empty trace (no flatline from the past)', () => {
 
 test('ecgPoints: a call is a triangle from sent to finished, peak halfway between', () => {
     const now = 1000000;
-    const p = L.ecgPoints([[now - 500, now - 250]], now, { win: 1000, w: 40, h: 20 });
-    const pts = p.split(' ').map(s => s.split(',').map(Number));
-    // base = 17, top = 3; sent at x=20, finished at x=30, then flat to the edge
-    assert.deepEqual(pts, [[20, 17], [25, 3], [30, 17], [40, 17]]);
+    // base = 17, top = 3; sent at x=20, finished at x=30, no flat tail to the edge
+    assert.equal(L.ecgPoints([[now - 500, now - 250]], now, { win: 1000, w: 40, h: 20 }), 'M20.0,17.0L25.0,3.0L30.0,17.0');
 });
 
 test('ecgPoints: an in-flight call (finished = 0) climbs to a peak at now', () => {
     const now = 1000000;
-    const pts = L.ecgPoints([[now - 500, 0]], now, { win: 1000, w: 40, h: 20 })
-        .split(' ').map(s => s.split(',').map(Number));
-    assert.deepEqual(pts, [[20, 17], [40, 3]]);
+    assert.equal(L.ecgPoints([[now - 500, 0]], now, { win: 1000, w: 40, h: 20 }), 'M20.0,17.0L40.0,3.0');
 });
 
-test('ecgPoints: idle gap between calls stays at zero', () => {
+test('ecgPoints: nothing is drawn between calls', () => {
     const now = 1000000;
-    const pts = L.ecgPoints([[now - 900, now - 800], [now - 300, now - 200]], now, { win: 1000, w: 40, h: 20 })
-        .split(' ').map(s => s.split(',').map(Number));
-    assert.deepEqual(pts.slice(2, 4), [[8, 17], [28, 17]], 'flat at zero from the first finish to the next send');
+    const d = L.ecgPoints([[now - 900, now - 800], [now - 300, now - 200]], now, { win: 1000, w: 40, h: 20 });
+    assert.equal(d, 'M4.0,17.0L6.0,3.0L8.0,17.0M28.0,17.0L30.0,3.0L32.0,17.0', 'each pulse is its own subpath');
 });
 
 test('ecgRises: one bold rising edge per request, up to its peak', () => {
@@ -351,7 +325,7 @@ test('ecgPoints: x position depends only on (beat - now), so all rows share one 
 test('ecgPoints: call sent right now stays clamped inside the box and visible', () => {
     const now = 1000000;
     const p = L.ecgPoints([[now, 0]], now, { win: 1000, w: 40, h: 20 });
-    const pts = p.split(' ').map(s => s.split(',').map(Number));
+    const pts = p.match(/-?[\d.]+,-?[\d.]+/g).map(s => s.split(',').map(Number));
     assert.ok(pts.every(([x]) => x <= 40), 'no x beyond width');
     assert.ok(pts.some(([x, y]) => y === 3 && x === 40), 'peak drawn at now');
     assert.ok(pts[0][0] < 40, 'rise starts inside the box');
@@ -452,6 +426,17 @@ test('treeSpanVisible: node or any descendant active at some moment of [from, to
     assert.equal(L.treeSpanVisible(parent, from, to), true);
 });
 
+test('treeSpanVisible: recent-only keeps an active child and its parent', () => {
+    // an active session waiting on the user is not updated: it still counts in
+    // a period reaching now, not in a past one
+    const now = 10000, waiting = node({ created: 100, updated: 200, active: true });
+    const parent = node({ created: 50, updated: 300, children: [waiting] });
+    assert.equal(L.treeSpanVisible(parent, now - 900, now, now), true);
+    assert.equal(L.treeSpanVisible(waiting, now - 900, now + 50, now), true);
+    assert.equal(L.treeSpanVisible(parent, now - 2000, now - 1000, now), false, 'a past period');
+    assert.equal(L.treeSpanVisible(node({ created: 100, updated: 200 }), now - 900, now, now), false, 'not active');
+});
+
 test('periodRange: local day and Monday-based week, shifted by whole periods', () => {
     const wed = new Date(2026, 9, 21, 15, 30).getTime(); // Wed 21 Oct 2026
     assert.deepEqual([...L.periodRange('day', wed, 0)], [new Date(2026, 9, 21).getTime(), new Date(2026, 9, 22).getTime()]);
@@ -495,3 +480,4 @@ test('legacyIds: bare ids map to qualified ones, ids two providers share are lef
     assert.deepEqual(names, {a: 'x', 'claude:k': 'kid'});
     assert.equal(L.requalify(tree, marked, names), false, 'nothing left to move');
 });
+

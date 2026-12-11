@@ -115,6 +115,24 @@ func (p *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
 	return nil, nil
 }
 
+// SessionTriggers resolves the triggers of all the given calls of one session
+// with a single session load (CallTrigger re-scans every session per call).
+func (p *Provider) SessionTriggers(sid string, calls []provider.CallRec) (map[string]*provider.TriggerResp, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, _, ok := p.lookupNode(sid)
+	if !ok {
+		return nil, fmt.Errorf("session not found: %s", sid)
+	}
+	out := make(map[string]*provider.TriggerResp, len(calls))
+	for _, c := range calls {
+		if res, ok := s.trigger(c.Mid); ok {
+			out[c.Mid] = res
+		}
+	}
+	return out, nil
+}
+
 func (p *Provider) warnDB(err error) {
 	p.dbWarnOnce.Do(func() {
 		log.Printf("copilot: session-store.db unavailable, using event-file token data: %v", err)

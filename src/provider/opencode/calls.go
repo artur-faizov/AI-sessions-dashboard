@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"database/sql"
+	"log"
 	"strings"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
@@ -305,10 +306,6 @@ func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) 
 	if m.d == nil || m.d["role"] != "assistant" {
 		return nil, nil
 	}
-	reply, err := callReply(st, messageID)
-	if err != nil {
-		return nil, err
-	}
 	msgs, err := st.messages(m.sid, 0)
 	if err != nil {
 		return nil, err
@@ -320,9 +317,62 @@ func callTrigger(pool *sql.DB, messageID string) (*provider.TriggerResp, error) 
 		if msgs[i].id == messageID {
 			break
 		}
-		if r := msgs[i].role(); r == "user" || r == "assistant" || msgs[i].d == nil {
+		if countsAsPrev(msgs[i]) {
 			prev = &msgs[i]
 		}
+	}
+	return triggerAfter(st, messageID, prev)
+}
+
+// sessionTriggers resolves the triggers of the given assistant messages of
+// session sid with one read of its messages (callTrigger reads all of them
+// per call). Messages that are not assistant messages of sid are left out.
+func sessionTriggers(pool *sql.DB, sid string, mids []string) (map[string]*provider.TriggerResp, error) {
+	st, err := openStore(pool)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := st.messages(sid, 0)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]bool, len(mids))
+	for _, mid := range mids {
+		want[mid] = true
+	}
+	out := make(map[string]*provider.TriggerResp, len(mids))
+	var prev *msg
+	for i := range msgs {
+		m := msgs[i]
+		if want[m.id] && m.d != nil && m.d["role"] == "assistant" {
+			// one unreadable call is left out (its text stays empty), not
+			// the whole batch
+			if res, err := triggerAfter(st, m.id, prev); err != nil {
+				log.Printf("opencode: trigger of %s: %v", m.id, err)
+			} else {
+				out[m.id] = res
+			}
+		}
+		if countsAsPrev(m) {
+			prev = &msgs[i]
+		}
+	}
+	return out, nil
+}
+
+// countsAsPrev reports whether m can be what preceded a call: v2 bookkeeping
+// messages (idle, model switches, ...) do not count.
+func countsAsPrev(m msg) bool {
+	r := m.role()
+	return r == "user" || r == "assistant" || m.d == nil
+}
+
+// triggerAfter builds the trigger of assistant message messageID, prev being
+// the message before it (nil when it starts the session).
+func triggerAfter(st *store, messageID string, prev *msg) (*provider.TriggerResp, error) {
+	reply, err := callReply(st, messageID)
+	if err != nil {
+		return nil, err
 	}
 	if prev == nil {
 		return &provider.TriggerResp{Case: "start", Time: nil, Parts: []any{}, Reply: reply}, nil

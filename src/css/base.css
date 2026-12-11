@@ -1,0 +1,432 @@
+        /* contents: theme variables (dark/light), page layout, header groups, data-source rows, buttons, simple-mode overrides and turn rows */
+        :root {
+            --bg: #14161a;
+            --fg: #e6e6e6;
+            --dim: #8a8f98;
+            --line: #2a2d33;
+            --acc: #7aa2f7;
+            --user: #9ece6a;
+            --sub: #e0af68;
+            /* surfaces */
+            --hdr: #232834;
+            --hdr-bd: #3a4258;
+            --panel: #1b1f27;
+            --ctl: #1d2026;
+            --ctl2: #232730;
+            --pop: #262b36;
+            --pop-hi: #323948;
+            --edge: #3d4455;
+            --rowline: #1f2229;
+            --pre: #1a1d22;
+            --pre2: #14171d;
+            --heredoc-bg: #1c2230;
+            --heredoc-fg: #c8d3f5;
+            --tab: #2a2f38;
+            --tab-hi: #343a45;
+            --grid-a: rgba(255, 255, 255, .05);
+            --grid-b: rgba(255, 255, 255, .035);
+            --grid-c: rgba(255, 255, 255, .22);
+            /* status text */
+            --ok: #9ece6a;
+            --bad: #f7768e;
+            --star: #f5c518;
+            --violet: rgb(187, 154, 247);
+            /* the selected period on the period strip */
+            --sel-bg: rgba(122, 162, 247, .28);
+            --sel-glow: rgba(122, 162, 247, .55);
+            --span-veil: rgba(8, 10, 14, .3);
+            /* the activity histogram on the period strip */
+            --span-hist: rgba(229, 72, 77, .85);
+            --span-hist-dim: rgba(229, 72, 77, .35);
+            /* the selected session on the period strip: yellow over the red activity */
+            --sess-line: #f5c518;
+            --sess-fill: rgba(245, 197, 24, .3);
+            --sess-halo: rgba(0, 0, 0, .8);
+            /* popup menus (the period presets) */
+            --pop-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+            /* "start context too big" hazard stripe */
+            --hazard: repeating-linear-gradient(45deg, #ff9e1a 0 4px, #ffd400 4px 8px);
+            color-scheme: dark
+        }
+
+        /* muted light: grey-blue paper, no pure white */
+        :root[data-theme=light] {
+            --bg: #d9dde3;
+            --fg: #2a3038;
+            --dim: #5d6672;
+            --line: #bec5cf;
+            --acc: #3f6fc4;
+            --user: #3d7f30;
+            --sub: #9c6416;
+            --hdr: #e6e9ed;
+            --hdr-bd: #c3c9d2;
+            --panel: #e3e6ea;
+            --ctl: #eceef1;
+            --ctl2: #d5dae1;
+            --pop: #d3d9e1;
+            --pop-hi: #c8d1dd;
+            --edge: #b3bcc8;
+            --rowline: #d0d5dc;
+            --pre: #eceef1;
+            --pre2: #e8ebee;
+            --heredoc-bg: #dde4ef;
+            --heredoc-fg: #2b3a5e;
+            --tab: #d6dbe2;
+            --tab-hi: #ccd2da;
+            --grid-a: rgba(0, 0, 0, .07);
+            --grid-b: rgba(0, 0, 0, .035);
+            --grid-c: rgba(0, 0, 0, .25);
+            --ok: #3d7f30;
+            --bad: #b8394f;
+            --star: #b8860b;
+            --violet: #6e4fb0;
+            --sel-bg: rgba(63, 111, 196, .22);
+            --sel-glow: rgba(63, 111, 196, .45);
+            --span-veil: rgba(246, 247, 249, .4);
+            --span-hist: rgba(214, 52, 58, .8);
+            --span-hist-dim: rgba(214, 52, 58, .4);
+            /* ≥ 4.5:1 on the light strip (--ctl) */
+            --sess-line: #8a6100;
+            --sess-fill: rgba(138, 97, 0, .25);
+            --sess-halo: rgba(255, 255, 255, .9);
+            --pop-shadow: 0 3px 10px rgba(40, 50, 70, .14);
+            color-scheme: light
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        /* read by HTML-to-text tools, never shown */
+        .ai-hint {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap
+        }
+
+        body {
+            margin: 0;
+            font: 14px/1.45 -apple-system, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            height: 100vh;
+            display: flex;
+            flex-direction: column
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            background: var(--hdr);
+            border: 1px solid var(--hdr-bd);
+            border-radius: 14px;
+            margin: 8px 10px 4px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+            padding: 10px 18px;
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            z-index: 5
+        }
+
+        .hgrp {
+            display: flex;
+            gap: 16px;
+            align-items: center;
+            min-width: 0
+        }
+
+        .hgrp.center {
+            margin: 0 auto;
+            flex-wrap: wrap
+        }
+
+        .hgrp.right {
+            margin-left: auto;
+            flex: none
+        }
+
+        header h1 {
+            font-size: 15px;
+            margin: 0;
+            font-weight: 600;
+            line-height: 29px
+        }
+
+        .provic {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            flex: none;
+            margin-right: 5px;
+            vertical-align: -1px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            opacity: .85
+        }
+
+        .provltr {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 3px;
+            background: var(--line);
+            color: var(--dim);
+            font-size: 9px;
+            font-weight: 600;
+            line-height: 1;
+            text-transform: uppercase
+        }
+
+        /* first item of the header row, on the left */
+        #updbtn {
+            flex: none;
+            margin-left: 6px;
+            color: var(--ok);
+            border-color: var(--ok)
+        }
+
+        .ver {
+            flex: none;
+            font-size: 12px;
+            line-height: 29px;
+            color: var(--dim);
+            font-variant-numeric: tabular-nums
+        }
+
+        .dbwrap {
+            display: inline-flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap
+        }
+
+        /* the browser blocked the alert sound until the first click; the gear
+           shows it too, since its menu (with #sndchk) is closed most of the time */
+        #sndchk.blocked {
+            color: var(--sub)
+        }
+
+        #gearbtn.blocked {
+            color: var(--sub);
+            border-color: var(--sub)
+        }
+
+        .dbcustom {
+            background: var(--ctl);
+            color: var(--fg);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 3px 8px;
+            font: inherit;
+            font-size: 12px;
+            width: 300px
+        }
+
+        .gearmenu .mcol.full {
+            flex: 1 1 100%;
+            border-top: 1px solid var(--line);
+            padding-top: 10px
+        }
+
+        .dbsrcs {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: flex-start
+        }
+
+        .dbsrcs .dbwrap {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 8px;
+            width: 100%
+        }
+
+        .dbprov {
+            flex: none;
+            width: 130px;
+            font-size: 13px;
+            font-weight: 600
+        }
+
+        .dbpath {
+            flex: 0 1 440px;
+            min-width: 120px;
+            font-size: 12px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .dbpath.dflt {
+            color: var(--dim)
+        }
+
+        .dbstat {
+            flex: none;
+            width: 130px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 12px;
+            color: var(--dim)
+        }
+
+        .dbstat.ok {
+            color: var(--ok)
+        }
+
+        .dbstat.bad {
+            color: var(--bad)
+        }
+
+        .dbon {
+            margin: 0
+        }
+
+        .dbsrcs .provic {
+            margin-right: 0
+        }
+
+        .dbwrap.absent .dbprov,
+        .dbwrap.absent .provic {
+            opacity: .6
+        }
+
+        .dbwrap.missing .dbcustom {
+            border-color: var(--bad);
+            box-shadow: 0 0 0 1px var(--bad)
+        }
+
+        .fbtn {
+            background: var(--ctl);
+            border: 1px solid var(--line);
+            color: var(--fg);
+            border-radius: 6px;
+            padding: 4px 12px;
+            cursor: pointer;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600
+        }
+
+        .fbtn:hover {
+            border-color: var(--acc)
+        }
+
+        .fbtn.on {
+            background: var(--acc);
+            border-color: var(--acc);
+            color: #1a1a1a
+        }
+
+        .fbtn.on:hover {
+            background: #8db1ff
+        }
+
+        .rbtn {
+            background: var(--ctl);
+            border: 1px solid var(--line);
+            color: var(--dim);
+            border-radius: 6px;
+            padding: 3px 10px;
+            display: inline-flex;
+            gap: 6px;
+            align-items: center;
+            cursor: pointer;
+            font: inherit;
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+            user-select: none
+        }
+
+        /* simple mode: the session tree keeps duration, context and price */
+        body.simple .node > .badge, body.simple .thead .thmodel, body.simple .v-tok,
+        body.simple #grp-filter, body.simple #grp-hl, body.simple .dstick, body.simple #expbtn,
+        /* sessions: duration and context keep bars, $ is a number */
+        body.simple .node .v-money .vbar {
+            display: none
+        }
+
+        /* the duration bar is the other way round: hidden in full mode (on purpose,
+           not a missing body.simple), shown in simple mode */
+        .node .vbar.dur {
+            display: none
+        }
+
+        body.simple .node .vbar.dur {
+            display: inline-block
+        }
+
+        /* simple mode: exchanges — texts cut to one line */
+        table.calls.turns td.ttext {
+            max-width: 1px;
+            width: 34%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+            padding-left: 8px
+        }
+
+        /* your text green, the AI's purple, each in its own cell */
+        table.calls.turns td.ttext .human-ic {
+            vertical-align: -3px;
+            margin-right: 6px
+        }
+
+        table.calls.turns td.tyou {
+            background: rgba(124, 200, 100, .32)
+        }
+
+        table.calls.turns td.tai {
+            background: rgba(187, 154, 247, .30)
+        }
+
+        table.calls.turns tbody tr:hover td.tyou {
+            background: rgba(124, 200, 100, .45)
+        }
+
+        table.calls.turns tbody tr:hover td.tai {
+            background: rgba(187, 154, 247, .44)
+        }
+
+        .turnsep {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 14px 0;
+            color: var(--dim);
+            font-size: 13px
+        }
+
+        .turnsep .dvbar {
+            flex: 1;
+            height: 6px;
+            border-radius: 3px;
+            overflow: hidden;
+            background: var(--ctl2)
+        }
+
+        .turnsep .dvbar span {
+            display: block;
+            height: 100%
+        }
+
+        .turnsep b {
+            color: var(--fg)
+        }
+
+        /* the exchanges table ignores the AI-calls filter */
+        body.simple #call-fbtn {
+            display: none
+        }
+
+        body.simple .v-dur {
+            width: calc(5ch + 28px)
+        }

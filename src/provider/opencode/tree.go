@@ -162,7 +162,6 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache, vers map[str
 		}
 		n.MaxCtx = f.maxCtx
 		n.StartCtx = provider.StartCtx(f.calls)
-		n.Dur = provider.ActiveDur(n.Dur, f.calls)
 		keep[n.ID] = true
 		facts[n.ID] = f
 	}
@@ -187,6 +186,9 @@ func buildTree(pool *sql.DB, nowMS, beatsFrom int64, cc *callCache, vers map[str
 		}
 	}
 
+	provider.FillActiveAll(roots, func(n *provider.SessionNode) provider.ActivityInput {
+		return provider.ActivityInput{Calls: facts[n.ID].calls}
+	})
 	for _, r := range roots {
 		provider.FillSubtree(r, sortCreated)
 	}

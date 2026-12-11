@@ -265,3 +265,17 @@ func (p *Provider) CallTrigger(mid string) (out *provider.TriggerResp, err error
 	})
 	return out, err
 }
+
+// SessionTriggers resolves the triggers of all the given calls of one session
+// with a single read of its messages (CallTrigger reads them all per call).
+func (p *Provider) SessionTriggers(sid string, calls []provider.CallRec) (out map[string]*provider.TriggerResp, err error) {
+	mids := make([]string, len(calls))
+	for i, c := range calls {
+		mids[i] = c.Mid
+	}
+	err = p.withPool(func(pool *sql.DB) error {
+		out, err = sessionTriggers(pool, sid, mids)
+		return err
+	})
+	return out, err
+}

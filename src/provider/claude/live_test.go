@@ -94,3 +94,47 @@ func TestClaudeRunningToolSegOnlyWhileLive(t *testing.T) {
 		t.Fatalf("live: segs = %+v", segs)
 	}
 }
+
+// A subagent span runs only while its Agent tool_use waits for a result and
+// the session's process is live; a finished subagent never shows as running.
+func TestClaudeSubagentSegRunsOnlyWhileLaunchOpen(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	launch := func(id string) string {
+		return fmt.Sprintf(`{"type":"tool_use","id":%q,"name":"Agent","input":{}}`, id)
+	}
+	main := []any{
+		userLine("u1", "2026-09-03T13:28:27.000Z", "do it"),
+		assistantLine("a1", "2026-09-03T13:28:28.000Z", "m1", 10, 5, 0, 0, launch("call_done")),
+		userToolResultLine("u2", "2026-09-03T13:29:00.000Z", "call_done", "report"),
+		assistantLine("a2", "2026-09-03T13:29:01.000Z", "m1", 10, 5, 0, 0, launch("call_open")),
+	}
+	writeLines(t, filepath.Join(dir, "s1.jsonl"), main...)
+	sub := filepath.Join(dir, "s1", "subagents")
+	for _, ag := range [][3]string{{"done", "call_done", "13:28:29"}, {"open", "call_open", "13:29:02"}} {
+		writeLines(t, filepath.Join(sub, "agent-"+ag[0]+".jsonl"),
+			userLine("u"+ag[0], "2026-09-03T"+ag[2]+".000Z", "sub"),
+			assistantLine("a"+ag[0], "2026-09-03T"+ag[2]+".500Z", "m1", 50, 8, 0, 0, textBlock))
+		writeLines(t, filepath.Join(sub, "agent-"+ag[0]+".meta.json"),
+			fmt.Sprintf(`{"agentType":"Explore","toolUseId":%q}`, ag[1]))
+	}
+	runs := func() map[string]bool {
+		segs, err := p.SessionSegments("s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, g := range segs {
+			if g.Kind == provider.SegSub {
+				out[g.Sub] = g.Run
+			}
+		}
+		return out
+	}
+	if got := runs(); got["agent-done"] || got["agent-open"] || len(got) != 2 {
+		t.Fatalf("not live: %v", got)
+	}
+	writeLive(t, p, "busy", "")
+	if got := runs(); got["agent-done"] || !got["agent-open"] {
+		t.Fatalf("live: %v, want only agent-open running", got)
+	}
+}

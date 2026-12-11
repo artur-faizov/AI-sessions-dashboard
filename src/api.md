@@ -25,7 +25,11 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
 - `GET /api/tree[?beats=<ms>]` — array of root sessions with nested
   `children` (subagents). Node fields: `id`, `parent`, `title`, `agent`,
   `model`, `dir` (project dir), `prov`, `created`/`updated` (ms epoch),
-  `active`, `state` (`busy`|`ask`|`perm`|`idle`, live sessions only), `dur`,
+  `active`, `state` (`busy`|`ask`|`perm`|`idle`, live sessions only), `dur`
+  (active ms: wall time minus `wait`), `wait` (ms the session waited for the
+  human — from the end of a call to the start of the next human-triggered
+  call — while none of its subagents, at any depth, was busy in an exchange;
+  omitted when 0; wall time = `dur` + `wait`),
   tokens `in`/`out`/`reason`/`cr` (cache read)/`cw` (cache write), `maxctx`
   (largest call context), `startctx` (context of the session's own first AI
   call = `calls[0].ctx` of `/api/calls/<id>`: system prompt, tools,
@@ -41,10 +45,26 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   `image`|``), `ask`, `model`, `dur`, `end`. `segs` (when supported): spans
   between calls, `kind` = `tool`|`human`|`sub`|`ai`, `start`, `end`, `mid`
   (call that issued it), `name` (tool or subagent type), `sub` (subagent
-  session id), `input`, `output`, `err`, `run` (still running).
+  session id), `input`, `output`, `err`, `run` (still running; for a `sub` span: its
+  Agent/Task launch has no result yet).
+- `GET /api/turns/<session id>` — `{turns}`: the session's calls grouped into
+  exchanges. An exchange starts at a call with `hu` set (or at the first
+  call) and runs up to the next one: the human's message, the AI's work, its
+  answer. Per exchange: `k` (1-based), `first`/`last` (0-based indexes
+  into the `calls` of `/api/calls` — valid only for a response taken at the
+  same moment, as a live session gains calls), `first_mid`/`last_mid` (the
+  stable references to those calls), `n` (calls), `hu` (of the first
+  call), `ask` (some call asked the human), `start` (ms epoch), `dur` (wall
+  time from the first call's start to the last call's end), `ctx_in` (the
+  first call's context: when the human's message reached the AI), `ctx` (the
+  last call's context: at the end of the exchange), `you` / `ai` — one line (≤300 chars, empty when none) of
+  the first call's trigger `parts` / the last call's `reply` from
+  `/api/trigger`; full texts: `/api/trigger/<first_mid|last_mid>`.
 - `GET /api/prompt/<session id>` — `{texts}`: the session's first prompt(s).
-- `GET /api/trigger/<message id>` — what preceded an AI call: `case`, `time`,
-  `parts` (text parts `{kind,text,cut}` and tool parts
+- `GET /api/trigger/<message id>` — what preceded an AI call: `case`
+  (`user` — a human message or answer; `assistant` — the AI's own previous
+  step, incl. tool results it got back; `start` — nothing, the session's
+  first call), `time`, `parts` (text parts `{kind,text,cut}` and tool parts
   `{kind,tool,status,input,output,cut_i,cut_o}`), `reply` (what the call
   showed the human). Long texts are clipped (`cut`).
 - `GET /api/context/<message id>` — composition of the call's input context:
@@ -113,5 +133,6 @@ is missing.
 ## Typical flow
 
 1. `GET /api/session/<id from the link>` → node, `path`, `children`.
-2. `GET /api/calls/<id>` → calls and tool/subagent spans (`segs[].sub`).
+2. `GET /api/calls/<id>` → calls and tool/subagent spans (`segs[].sub`);
+   `GET /api/turns/<id>` → the same calls as human↔AI exchanges.
 3. `GET /api/trigger/<mid>` / `GET /api/context/<mid>` for one call's details.

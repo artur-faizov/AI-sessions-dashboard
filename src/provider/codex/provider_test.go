@@ -128,10 +128,13 @@ func TestRichCompatibilityKeepsNextToolTrigger(t *testing.T) {
 	if len(n.ByModel) != 2 || n.Subtree.In != n.In {
 		t.Fatalf("tree sums: %+v", n)
 	}
-	for _, beat := range n.Beats {
-		if beat[0] != beat[1] {
-			t.Fatal("invented request duration")
-		}
+	// Codex records a call when it ends: it starts with the input that fed
+	// it (the user message at 1100, the tool output at 1400)
+	if calls[0].Time != 1300 || calls[0].Dur != 200 || calls[1].Time != 1600 || calls[1].Dur != 200 || calls[0].End != 0 {
+		t.Fatalf("call times: %+v", calls)
+	}
+	if want := []provider.Beat{{1100, 1300}, {1400, 1600}}; !reflect.DeepEqual(n.Beats, want) {
+		t.Fatalf("beats %v", n.Beats)
 	}
 }
 
@@ -162,7 +165,13 @@ func TestLegacyCheckpointsAndMixedHistory(t *testing.T) {
 				t.Fatalf("got %d calls, want %d: %+v", len(calls), tc.want, calls)
 			}
 			for i, c := range calls {
-				if c.In != tc.inputs[i] || c.Time == 0 || c.End != 0 || c.Dur != 0 {
+				// nothing fed these calls: the first one starts with the
+				// session (meta at 1000), the others are of unknown duration
+				wantDur := int64(0)
+				if i == 0 {
+					wantDur = c.Time - 1000
+				}
+				if c.In != tc.inputs[i] || c.Time == 0 || c.End != 0 || c.Dur != wantDur {
 					t.Fatalf("call %d: %+v", i, c)
 				}
 			}
@@ -528,5 +537,106 @@ func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
 	}
 	if tree[0].StartCtx != 100 || tree[0].MaxCtx != 300 || tree[0].Children[0].StartCtx != 50 {
 		t.Fatalf("startctx root %d (max %d), child %d", tree[0].StartCtx, tree[0].MaxCtx, tree[0].Children[0].StartCtx)
+	}
+}
+
+// The human's wait ends when the message is sent, not when the reply that
+// Codex records at its end arrives; a call without a valid timestamp does
+// not count as busy from the epoch; a message not answered yet is a wait
+// already.
+func TestActiveDurationWaitsAndBadTimes(t *testing.T) {
+	u := usage{Input: 10, Output: 2, Total: 12}
+	two := usage{Input: 20, Output: 4, Total: 24}
+	bad := `{"timestamp":"not a time","type":"token_usage_record","payload":{"thread_id":"k","response_id":"x0","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}` + "\n"
+	parent := meta("s", "") + user("first") + rich("s", "r1", u, &u, 1300)
+	parent += row("event_msg", map[string]any{"type": "user_message", "message": "second"}, 5000) + rich("s", "r2", u, &two, 8000)
+	// the subagent's first call has no time; its next one ends after the wait
+	kid := meta("k", "s") + user("sub task") + bad + rich("k", "x1", u, &u, 7000)
+	files := map[string]string{"sessions/s.jsonl": parent, "sessions/k.jsonl": kid}
+	p := makeProvider(t, files)
+	calls := mustCalls(t, p, "s")
+	if len(calls) != 2 || calls[1].Hu != provider.TrigText || calls[1].Dur != 3000 {
+		t.Fatalf("calls %+v", calls)
+	}
+	if kc := mustCalls(t, p, "k"); len(kc) != 2 || kc[0].Time != 0 || kc[0].Dur != 0 {
+		t.Fatalf("subagent calls %+v", kc)
+	}
+	tree, err := p.BuildTree(0)
+	if err != nil || len(tree) != 1 || len(tree[0].Children) != 1 {
+		t.Fatalf("tree %+v %v", tree, err)
+	}
+	// wall 1000..8000, waited 1300..5000 (the model then worked 3 s)
+	if n := tree[0]; n.Wait != 3700 || n.Dur != 3300 {
+		t.Fatalf("dur %d wait %d", n.Dur, n.Wait)
+	}
+
+	// the human answers at 9000; the reply is in flight
+	files["sessions/s.jsonl"] = parent + row("event_msg", map[string]any{"type": "user_message", "message": "third"}, 9000)
+	p = makeProvider(t, files)
+	tree, _ = p.BuildTree(0)
+	if n := tree[0]; n.Wait != 4700 || n.Dur != 3300 {
+		t.Fatalf("pending: dur %d wait %d", n.Dur, n.Wait)
+	}
+}
+
+// An interrupted response (no token_count before the abort) must not feed the
+// next call: that call starts with the human's next message, which is a wait.
+func TestInterruptedResponseDoesNotFeedNextCall(t *testing.T) {
+	u := usage{Input: 10, Output: 2, Total: 12}
+	two := usage{Input: 20, Output: 4, Total: 24}
+	head := meta("s", "") + user("first")
+	head += row("response_item", map[string]any{"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{}"}, 1250)
+	head += rich("s", "r1", u, &u, 1300)
+	head += row("response_item", map[string]any{"type": "function_call_output", "call_id": "c1", "output": "ok"}, 1400)
+	head += row("response_item", map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "half"}}}, 1500)
+	second := row("event_msg", map[string]any{"type": "user_message", "message": "second"}, 60000)
+	for _, end := range []string{
+		row("event_msg", map[string]any{"type": "turn_aborted"}, 1600),
+		row("event_msg", map[string]any{"type": "task_complete"}, 1600),
+		"", // no abort record: the prompt itself closes the response
+	} {
+		data := head + end + second
+		// the reply is in flight: the wait counts already
+		p := makeProvider(t, map[string]string{"sessions/s.jsonl": data})
+		tree, _ := p.BuildTree(0)
+		if n := tree[0]; n.Wait != 58700 {
+			t.Fatalf("%q pending: dur %d wait %d", end, n.Dur, n.Wait)
+		}
+		p = makeProvider(t, map[string]string{"sessions/s.jsonl": data + rich("s", "r2", u, &two, 63000)})
+		calls := mustCalls(t, p, "s")
+		if len(calls) != 2 || calls[1].Dur != 3000 || calls[1].Hu != provider.TrigText {
+			t.Fatalf("%q calls %+v", end, calls)
+		}
+		tr, _ := p.CallTrigger(calls[1].Mid)
+		if tr.Case != "user" || len(tr.Reply) != 0 {
+			t.Fatalf("%q trigger %+v", end, tr)
+		}
+		tree, _ = p.BuildTree(0)
+		// wall 1000..63000, waited 1300..60000
+		if n := tree[0]; n.Wait != 58700 || n.Dur != 3300 {
+			t.Fatalf("%q dur %d wait %d", end, n.Dur, n.Wait)
+		}
+	}
+}
+
+// A request starts no earlier than the previous call's end nor the session
+// start (a fork inherits its parent's older messages).
+func TestRequestStartClamped(t *testing.T) {
+	u := usage{Input: 10, Output: 2, Total: 12}
+	two := usage{Input: 20, Output: 4, Total: 24}
+	data := meta("s", "") + user("first")
+	data += row("response_item", map[string]any{"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{}"}, 1250)
+	// the tool's output is written before the call that ran it is recorded
+	data += row("response_item", map[string]any{"type": "function_call_output", "call_id": "c1", "output": "ok"}, 1280)
+	data += rich("s", "r1", u, &u, 1300) + rich("s", "r2", u, &two, 1600)
+	p := makeProvider(t, map[string]string{"sessions/s.jsonl": data})
+	if calls := mustCalls(t, p, "s"); len(calls) != 2 || calls[0].Dur != 200 || calls[1].Dur != 300 {
+		t.Fatalf("calls %+v", calls)
+	}
+
+	fork := row("session_meta", map[string]any{"id": "f", "cwd": "/project/f", "timestamp": 5000}, 5000) + user("inherited") + rich("f", "x1", u, &u, 6000)
+	p = makeProvider(t, map[string]string{"sessions/f.jsonl": fork})
+	if calls := mustCalls(t, p, "f"); len(calls) != 1 || calls[0].Dur != 1000 {
+		t.Fatalf("fork calls %+v", calls)
 	}
 }

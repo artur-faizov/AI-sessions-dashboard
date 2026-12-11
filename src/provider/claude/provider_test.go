@@ -609,6 +609,20 @@ func TestClaudeCallsTriggerKinds(t *testing.T) {
 		if c.Hu != wantHu[i] {
 			t.Fatalf("call %s hu=%q, want %q", c.Mid, c.Hu, wantHu[i])
 		}
+		// the trigger case agrees with hu: a human answer (question,
+		// approval) is "user", a plain tool result or an isMeta line is
+		// "assistant"
+		res, err := p.CallTrigger(c.Mid)
+		if err != nil || res == nil {
+			t.Fatalf("trigger %s: %v %v", c.Mid, res, err)
+		}
+		wantCase := "user"
+		if c.Mid == "a4" || c.Mid == "a5" {
+			wantCase = "assistant"
+		}
+		if res.Case != wantCase {
+			t.Fatalf("call %s case=%q, want %q", c.Mid, res.Case, wantCase)
+		}
 		// only a1 asks: its AskUserQuestion block sits on a later, usage-less line
 		if c.Ask != (c.Mid == "a1") {
 			t.Fatalf("call %s ask=%v", c.Mid, c.Ask)
@@ -732,7 +746,8 @@ func TestClaudeTriggerUserToolResultPart(t *testing.T) {
 	if err != nil || res == nil {
 		t.Fatalf("a1: %v %v", res, err)
 	}
-	if res.Case != "user" || len(res.Parts) != 1 {
+	// a user line holding only tool output is the AI's own continuation
+	if res.Case != "assistant" || len(res.Parts) != 1 {
 		t.Fatalf("tool_result trigger wrong: %s", jdump(res))
 	}
 	tp, ok := res.Parts[0].(provider.TriggerPartTool)
@@ -1122,5 +1137,294 @@ func TestClaudeThinkingTokensAsReasoning(t *testing.T) {
 	}
 	if m := n.ByModel["m1"]; m == nil || m.Out != 15 || m.Reason != 45 {
 		t.Fatalf("by model: %s", jdump(n.ByModel))
+	}
+}
+
+// A call's hu reads the same line as its trigger case: isMeta lines written
+// after a human input are skipped back to that input.
+func TestClaudeHuSkipsMetaLikeTrigger(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	meta := func(uuid, ts string) string {
+		return fmt.Sprintf(`{"type":"user","uuid":%q,"isMeta":true,"timestamp":%q,"message":{"role":"user","content":[{"type":"text","text":"expansion"}]}}`, uuid, ts)
+	}
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u1", "2026-09-03T13:28:27.000Z",
+			"<command-message>propose</command-message>\n<command-name>/propose</command-name>\n<command-args>add a topic</command-args>"),
+		meta("m1", "2026-09-03T13:28:27.500Z"),
+		assistantLine("a1", "2026-09-03T13:28:28.000Z", "m1", 10, 5, 0, 0, textBlock),
+		assistantLine("q1", "2026-09-03T13:28:29.000Z", "m1", 0, 0, 0, 0,
+			`{"type":"tool_use","id":"call_q","name":"AskUserQuestion","input":{"question":"which?"}}`),
+		userToolResultLine("u2", "2026-09-03T13:28:30.000Z", "call_q", "User answered: yes"),
+		meta("m2", "2026-09-03T13:28:30.500Z"),
+		assistantLine("a2", "2026-09-03T13:28:31.000Z", "m1", 20, 6, 0, 0, textBlock),
+		assistantLine("p1", "2026-09-03T13:28:32.000Z", "m1", 0, 0, 0, 0,
+			`{"type":"tool_use","id":"call_p","name":"ExitPlanMode","input":{"plan":"do it"}}`),
+		userToolResultLine("u3", "2026-09-03T13:28:33.000Z", "call_p", "plan approved"),
+		meta("m3", "2026-09-03T13:28:33.500Z"),
+		assistantLine("a3", "2026-09-03T13:28:34.000Z", "m1", 15, 3, 0, 0, textBlock),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]provider.Trig{"a1": provider.TrigText, "a2": provider.TrigQuestion, "a3": provider.TrigApproval}
+	if len(calls) != len(want) {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	for _, c := range calls {
+		if c.Hu != want[c.Mid] {
+			t.Fatalf("call %s hu=%q, want %q", c.Mid, c.Hu, want[c.Mid])
+		}
+		res, err := p.CallTrigger(c.Mid)
+		if err != nil || res == nil || res.Case != "user" {
+			t.Fatalf("call %s trigger: %s %v", c.Mid, jdump(res), err)
+		}
+	}
+}
+
+// A slash command typed without arguments whose expansion goes to the model
+// (/commit, /review) is human input, like one with arguments.
+func TestClaudeArglessSlashCommandIsHuman(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u0", "2026-09-03T13:28:26.000Z", "first prompt"),
+		assistantLine("a0", "2026-09-03T13:28:26.500Z", "m1", 9, 2, 0, 0, textBlock),
+		userLine("u1", "2026-09-03T13:28:27.000Z",
+			"<command-message>commit</command-message>\n<command-name>/commit</command-name>\n<command-args></command-args>"),
+		`{"type":"user","uuid":"m1","isMeta":true,"timestamp":"2026-09-03T13:28:27.500Z","message":{"role":"user","content":[{"type":"text","text":"commit body"}]}}`,
+		assistantLine("a1", "2026-09-03T13:28:28.000Z", "m1", 10, 5, 0, 0, textBlock),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1].Mid != "a1" || calls[1].Hu != provider.TrigText {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	res, err := p.CallTrigger("a1")
+	if err != nil || res == nil || res.Case != "user" || len(res.Parts) != 1 {
+		t.Fatalf("trigger: %s %v", jdump(res), err)
+	}
+	if tp, ok := res.Parts[0].(provider.TriggerPartText); !ok || tp.Text != "/commit" {
+		t.Fatalf("part wrong: %s", jdump(res.Parts))
+	}
+	texts, _ := p.SessionPrompt("s1")
+	if len(texts) != 2 || texts[1] != "/commit" {
+		t.Fatalf("prompt texts: %s", jdump(texts))
+	}
+}
+
+// A local command (/model) gets no model call: it stays noise and the next
+// call is triggered by the prompt typed after it.
+func TestClaudeLocalSlashCommandStaysNoise(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u0", "2026-09-03T13:28:26.000Z", "first prompt"),
+		assistantLine("a0", "2026-09-03T13:28:26.500Z", "m1", 9, 2, 0, 0, textBlock),
+		`{"type":"user","uuid":"c1","isMeta":true,"timestamp":"2026-09-03T13:28:27.000Z","message":{"role":"user","content":"<local-command-caveat>Caveat: local command</local-command-caveat>"}}`,
+		userLine("u1", "2026-09-03T13:28:27.100Z",
+			"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>"),
+		userLine("u2", "2026-09-03T13:28:27.200Z", "<local-command-stdout>Set model to opus</local-command-stdout>"),
+		userLine("u3", "2026-09-03T13:28:30.000Z", "next prompt"),
+		assistantLine("a1", "2026-09-03T13:28:31.000Z", "m1", 10, 5, 0, 0, textBlock),
+		userLine("u4", "2026-09-03T13:28:32.000Z", "<command-name>/clear</command-name>\n<command-args></command-args>"),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0].Hu != provider.TrigText || calls[1].Hu != provider.TrigText {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	res, err := p.CallTrigger("a1")
+	if err != nil || res == nil || res.Case != "user" || len(res.Parts) != 1 {
+		t.Fatalf("trigger: %s %v", jdump(res), err)
+	}
+	if tp, ok := res.Parts[0].(provider.TriggerPartText); !ok || tp.Text != "next prompt" {
+		t.Fatalf("part wrong: %s", jdump(res.Parts))
+	}
+	texts, _ := p.SessionPrompt("s1")
+	if len(texts) != 2 || texts[0] != "first prompt" || texts[1] != "next prompt" {
+		t.Fatalf("local commands must stay out of the prompt: %s", jdump(texts))
+	}
+}
+
+// A tool result sharing its user line with a top-level image is human input
+// (hu image, case user); with a text block it stays the AI's continuation.
+func TestClaudeToolResultWithImageOrText(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	tr := func(id string) string {
+		return fmt.Sprintf(`{"type":"tool_result","tool_use_id":%q,"content":"out"}`, id)
+	}
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u1", "2026-09-03T13:28:27.000Z", "start"),
+		assistantLine("a1", "2026-09-03T13:28:28.000Z", "m1", 10, 5, 0, 0,
+			`{"type":"tool_use","id":"call_1","name":"Bash","input":{"command":"ls"}}`),
+		userBlocksLine("u2", "2026-09-03T13:28:29.000Z", tr("call_1")+","+imageBlock),
+		assistantLine("a2", "2026-09-03T13:28:30.000Z", "m1", 20, 6, 0, 0,
+			`{"type":"tool_use","id":"call_2","name":"Bash","input":{"command":"pwd"}}`),
+		userBlocksLine("u3", "2026-09-03T13:28:31.000Z", tr("call_2")+","+textBlock),
+		assistantLine("a3", "2026-09-03T13:28:32.000Z", "m1", 15, 3, 0, 0, textBlock),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil || len(calls) != 3 {
+		t.Fatalf("calls %s %v", jdump(calls), err)
+	}
+	want := map[string]struct {
+		hu  provider.Trig
+		cse string
+	}{"a2": {provider.TrigImage, "user"}, "a3": {provider.TrigNone, "assistant"}}
+	for _, c := range calls[1:] {
+		w := want[c.Mid]
+		res, err := p.CallTrigger(c.Mid)
+		if err != nil || res == nil {
+			t.Fatalf("trigger %s: %v %v", c.Mid, res, err)
+		}
+		if c.Hu != w.hu || res.Case != w.cse {
+			t.Fatalf("call %s hu=%q case=%q, want %q %q", c.Mid, c.Hu, res.Case, w.hu, w.cse)
+		}
+	}
+}
+
+// Background-task notifications are written as user lines but come from the
+// harness: they are not human input (no Hu, so no exchange split nor human
+// wait), and the call they feed continues the AI's work (case "assistant").
+// The origin field marks them; older transcripts only have the leading tag.
+// A human message that merely quotes such a tag stays human.
+func TestClaudeTaskNotificationIsNotHuman(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	notif := "<task-notification>\n<task-id>a0d9</task-id>\n<status>completed</status>\n<summary>Agent \"Step 1\" finished</summary>\n</task-notification>"
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		`{"type":"user","uuid":"u1","timestamp":"2026-09-03T10:00:00.000Z","cwd":"/home/x/proj","sessionId":"s1","origin":{"kind":"human"},"promptSource":"typed","message":{"role":"user","content":"run it in the background"}}`,
+		reqLine("a1", "2026-09-03T10:00:05.000Z", "m1", 10, 5, 0, 0, textBlock),
+		// current shape: origin task-notification, promptSource system
+		`{"type":"user","uuid":"n1","timestamp":"2026-09-03T10:05:00.000Z","cwd":"/home/x/proj","sessionId":"s1","origin":{"kind":"task-notification","producer":"session-task"},"promptSource":"system","turnOrigin":"task_notification","message":{"role":"user","content":`+mustJSON(notif)+`}}`,
+		reqLine("a2", "2026-09-03T10:05:04.000Z", "m1", 10, 5, 0, 0, textBlock),
+		// the structural marker alone, whatever the content
+		`{"type":"user","uuid":"n2","timestamp":"2026-09-03T10:06:00.000Z","cwd":"/home/x/proj","sessionId":"s1","origin":{"kind":"peer"},"message":{"role":"user","content":"Agent finished, see its report"}}`,
+		reqLine("a3", "2026-09-03T10:06:04.000Z", "m1", 10, 5, 0, 0, textBlock),
+		// a human quoting the tag mid-text
+		`{"type":"user","uuid":"u2","timestamp":"2026-09-03T10:20:00.000Z","cwd":"/home/x/proj","sessionId":"s1","origin":{"kind":"human"},"message":{"role":"user","content":"why did the <task-notification> arrive twice?"}}`,
+		reqLine("a4", "2026-09-03T10:20:05.000Z", "m1", 10, 5, 0, 0, textBlock),
+		// older transcripts: no origin, the leading tag only
+		userLine("n3", "2026-09-03T10:30:00.000Z", "  "+notif),
+		reqLine("a5", "2026-09-03T10:30:03.000Z", "m1", 10, 5, 0, 0, textBlock),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		hu  provider.Trig
+		cse string
+	}{
+		{provider.TrigText, "user"},
+		{provider.TrigNone, "assistant"},
+		{provider.TrigNone, "assistant"},
+		{provider.TrigText, "user"},
+		{provider.TrigNone, "assistant"},
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	for i, c := range calls {
+		res, err := p.CallTrigger(c.Mid)
+		if err != nil || res == nil {
+			t.Fatalf("trigger %s: %v %v", c.Mid, res, err)
+		}
+		if c.Hu != want[i].hu || res.Case != want[i].cse {
+			t.Fatalf("call %s hu=%q case=%q, want %q %q", c.Mid, c.Hu, res.Case, want[i].hu, want[i].cse)
+		}
+	}
+	// the notification is shown as what fed the call
+	res, _ := p.CallTrigger(calls[1].Mid)
+	if len(res.Parts) != 1 || !strings.Contains(jdump(res.Parts), "task-notification") {
+		t.Fatalf("notification parts %s", jdump(res.Parts))
+	}
+	if prompts, _ := p.SessionPrompt("s1"); len(prompts) != 2 {
+		t.Fatalf("prompts %q", prompts)
+	}
+	// only the wait for the human counts: 10:06:04..10:20:00 (not the gaps
+	// before the notifications nor after a4)
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := findNode(roots, "s1")
+	if n == nil || n.Wait != 13*60_000+56_000 {
+		t.Fatalf("tree %s", jdump(roots))
+	}
+}
+
+// Only known harness origins (and promptSource "system") mark a line as
+// injected; an unknown origin kind falls back to the content rules, so new
+// kinds of typed input stay human. A compaction summary is the harness's too:
+// no human input, no pending wait.
+func TestClaudeOriginKindsAndCompactSummary(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	line := func(uuid, ts, extra, content string) string {
+		return `{"type":"user","uuid":"` + uuid + `","timestamp":"` + ts + `","cwd":"/home/x/proj","sessionId":"s1"` + extra + `,"message":{"role":"user","content":` + mustJSON(content) + `}}`
+	}
+	summary := "This session is being continued from a previous conversation that ran out of context. The conversation is summarized below:\nAnalysis: ..."
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		line("u1", "2026-09-03T10:00:00.000Z", `,"origin":{"kind":"human"},"promptSource":"typed"`, "start"),
+		reqLine("a1", "2026-09-03T10:00:05.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("c1", "2026-09-03T10:01:00.000Z", `,"origin":{"kind":"coordinator"}`, "Please do step 2"),
+		reqLine("a2", "2026-09-03T10:01:04.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("k1", "2026-09-03T10:02:00.000Z", `,"origin":{"kind":"voice"}`, "hello there"),
+		reqLine("a3", "2026-09-03T10:02:03.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("k2", "2026-09-03T10:03:00.000Z", `,"origin":{"kind":"future-bot"}`, "<task-notification>\n<status>completed</status>\n</task-notification>"),
+		reqLine("a4", "2026-09-03T10:03:03.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("q1", "2026-09-03T10:04:00.000Z", `,"origin":{"kind":"human"},"promptSource":"queued"`, "and then this"),
+		reqLine("a5", "2026-09-03T10:04:03.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("s1", "2026-09-03T10:05:00.000Z", `,"promptSource":"sdk"`, "from the sdk"),
+		reqLine("a6", "2026-09-03T10:05:03.000Z", "m1", 10, 5, 0, 0, textBlock),
+		line("cs", "2026-09-03T10:10:00.000Z", `,"isCompactSummary":true,"isVisibleInTranscriptOnly":true`, summary),
+		reqLine("a7", "2026-09-03T10:10:05.000Z", "m1", 10, 5, 0, 0, textBlock),
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		hu  provider.Trig
+		cse string
+	}{
+		{provider.TrigText, "user"},
+		{provider.TrigNone, "assistant"}, // coordinator
+		{provider.TrigText, "user"},      // unknown kind, plain text
+		{provider.TrigNone, "assistant"}, // unknown kind, notification content
+		{provider.TrigText, "user"},      // queued
+		{provider.TrigText, "user"},      // sdk, no origin
+		{provider.TrigNone, "assistant"}, // compaction summary
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	for i, c := range calls {
+		res, err := p.CallTrigger(c.Mid)
+		if err != nil || res == nil {
+			t.Fatalf("trigger %s: %v %v", c.Mid, res, err)
+		}
+		if c.Hu != want[i].hu || res.Case != want[i].cse {
+			t.Fatalf("call %s hu=%q case=%q, want %q %q", c.Mid, c.Hu, res.Case, want[i].hu, want[i].cse)
+		}
+	}
+	if prompts, _ := p.SessionPrompt("s1"); len(prompts) != 4 || strings.Contains(strings.Join(prompts, " "), "continued") {
+		t.Fatalf("prompts %q", prompts)
+	}
+
+	// a summary written after the last call is no human input in flight
+	writeLines(t, filepath.Join(dir, "s2.jsonl"),
+		`{"type":"user","uuid":"v1","timestamp":"2026-09-03T10:00:00.000Z","cwd":"/home/x/proj","sessionId":"s2","message":{"role":"user","content":"start"}}`,
+		reqLine("b1", "2026-09-03T10:00:05.000Z", "m1", 10, 5, 0, 0, textBlock),
+		`{"type":"user","uuid":"v2","timestamp":"2026-09-03T10:30:00.000Z","cwd":"/home/x/proj","sessionId":"s2","isCompactSummary":true,"message":{"role":"user","content":`+mustJSON(summary)+`}}`,
+	)
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := findNode(roots, "s2"); n == nil || n.Wait != 0 {
+		t.Fatalf("tree %s", jdump(roots))
 	}
 }

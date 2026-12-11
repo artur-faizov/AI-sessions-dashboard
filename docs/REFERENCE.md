@@ -134,6 +134,46 @@ call activity, and a "Full view" button that opens the session in this dashboard
 - Listed at herdr.dev/mods through the repo topic `herdr-mod`.
 - `test/herdr-scan.test.mjs` tests its scanner (`make test`).
 
+### Page layout, simple mode, theme
+
+- Under the header, a full-width **period** row: ◀ **range button** ▶, then a
+  period strip drawn as a timeline that zooms with the period: ~6× its part up to
+  now, 2 hours to 28 days (≥ 36 px a day), ending at now when the period reaches
+  it, else centred on it. Activity is drawn in ~100 buckets (1 min to a day) over
+  a time axis whose step (15 min to a day) keeps labels ≥ 56 px apart: hours as the
+  language writes them ("2 PM" / "14:00"), midnights dated ("Thu 11", "Dec 1") with
+  a longer tick; a dashed now-marker and the selected session's run in yellow, drawn
+  over the red activity. A period is at most 28 days. The selected period stands out:
+  a thick accent frame (no fill) taller than the strip,
+  its range written on it when it fits, everything outside it dimmed. The range button
+  shows the period ("Last 24 hours", "Today", "Oct 19 – 25") and opens a menu of
+  presets: live ones that end at now and move with it (last 15 minutes, hour,
+  4 hours, 24 hours, 7 days; green clock) and calendar ones (today, yesterday,
+  this week, last week; weeks start on Monday). Yesterday and last week are kept
+  as fixed ranges (named so while they are), so they never move after midnight;
+  an active session counts in any period reaching now. Default: the last 24 hours. On
+  the strip click a day to pick it, drag a range, drag its edges or move it — a
+  fixed range. ◀ ▶ move the period by its own length (whole days by calendar
+  days); a live one becomes fixed, ▶ never passes now and snaps back to the live
+  window. A session is shown when it or a subagent was active at any moment of
+  the period, with all its subagents. Despite its width the row filters only the
+  **session tree** (and sets the window the session EKGs draw); the AI calls list
+  is never filtered by it. Below
+  it the session tree (left; its title bar holds the session filters — name,
+  projects, context size, favourites, extra filters — and Export, wrapping in a
+  narrow pane) and the selected session's calls (right) share the
+  rest of the window, split by a draggable divider (double-click resets it)
+- The page refreshes every **2 s**, in a background tab too
+- The orange **simple mode** switch (top right) trims the page: the tree keeps
+  duration, context and price (no agent badge, model, tokens or cost bar), the
+  context-highlight thresholds, the session filters, the session charts, the
+  calls filter and **Export** are hidden (the period row stays). The calls list
+  becomes one row per **exchange**: your message, the AI's reply, duration, and
+  the context at its **start** (when your message reached the AI) and **end**
+  (what its last AI call received). The choice is remembered
+- The **theme** button switches between light and dark (it shows the theme a
+  click switches to). Until it is first clicked the page follows the OS theme
+
 ### Reading the tree
 
 - Sessions are grouped by project directory; each root session nests its subagents
@@ -141,7 +181,9 @@ call activity, and a "Full view" button that opens the session in this dashboard
 - The name takes all remaining space; to its right sits a compact fixed-width set:
   **no.** (position in history — roots numbered globally by start time, children
   within their parent; full timestamp on hover) ·
-  wall-clock **duration** · **max context size reached during that session** (yellow) ·
+  active **duration** (wall time minus the time the session waited for you while
+  none of its subagents was working; the tooltip shows active, total and waiting
+  time) · **max context size reached during that session** (yellow) ·
   **tokens spent** (subtree `in + out + reasoning`, cache excluded as it's cheap)
 - A `+` / `−` toggle appears only on nodes that actually have children
 - The sticky header labels every column: `EKG` · `#` · `session` · `AI model` ·
@@ -220,7 +262,7 @@ call activity, and a "Full view" button that opens the session in this dashboard
 ### Attention alerts
 
 For the Claude Code and opencode providers the dashboard tells you when an agent
-needs you. Within one refresh (5 s) of the moment a session
+needs you. Within one refresh (2 s) of the moment a session
 
 - **asks you a question** (question tool, plan approval) — `ask` sound, amber blinking row
 - **waits for a tool permission** — `perm` sound, red blinking row
@@ -229,11 +271,13 @@ needs you. Within one refresh (5 s) of the moment a session
 
 a sound plays once and the row blinks until you click it (a collapsed parent
 blinks for a session hidden inside it). The mark also goes away by itself once
-its reason is gone — you answered in the terminal, or a new turn started. The
-two header buttons (speaker, blink) turn sound and blinking off; both are on by
-default and remembered in the browser. Browsers allow sound only after you have
-interacted with the page: until then the speaker button turns amber.
-In settings (gear) → **alert sound** pick the sound from a list, softest at the
+its reason is gone — you answered in the terminal, or a new turn started.
+In settings (gear) → **alerts**, the checkboxes **sound** and **highlight
+sessions that need you** turn sound and blinking off; both are on by default and
+remembered in the browser. Browsers allow sound only after you have interacted
+with the page: until then the **sound** checkbox and the **gear** button in the
+header turn amber (hover says why); the first click or key press anywhere clears it.
+Below the checkboxes pick the sound from a list, softest at the
 top: the original chimes (default) or one of 16 sounds synthesized in the
 browser, from a quiet whisper to an alarm beep. Picking one plays a sample. The
 **volume** slider below it sets the loudness for any sound (default 60%).
@@ -286,7 +330,7 @@ is hidden and only sessions missing live (e.g. copied from another machine) appe
 
 Session and message ids are only unique within a provider, so the API qualifies them
 as `<provider>:<own id>` (e.g. `claude:1a48…`, also in `#session=` links); each tree
-node carries `prov`, and the per-session endpoints (`/api/calls/`, `/api/prompt/`,
+node carries `prov`, and the per-session endpoints (`/api/calls/`, `/api/turns/`, `/api/prompt/`,
 `/api/trigger/`, `/api/context/`, `/api/capture/`, `/api/export`) route by that prefix. Favourites and
 local names saved under the old bare ids are moved to the qualified ids on first load.
 
@@ -305,7 +349,7 @@ Token prices (Settings ⚙) are stored in `<user config dir>/ai-sessions-dashboa
 Windows) and served by `GET/POST /api/prices`, so an agent can change them; the page
 re-reads them when the `X-Prices-Ver` header of `/api/tree` changes, pushes its own edits,
 and keeps a localStorage copy as the fallback. Defaults live in both `COST_DEF`
-(index.html) and `defaultPrices` (prices.go).
+(`src/js/base.js`) and `defaultPrices` (prices.go).
 
 `GET /api/db` lists one entry per provider (`sources`: `provider`, `path`, `default`,
 `found`, `error`, `candidates`, `switchable`, `enabled`) for the Settings rows;
@@ -462,7 +506,7 @@ To add a provider:
   port fallback, Ctrl-C graceful shutdown
 - `src/dashboard/merge.go` — merges every provider's tree into one, qualifying ids as
   `<provider>:<id>` and routing per-session requests back by that prefix
-- `src/dashboard/server.go` — HTTP server: routing, JSON helpers, `/` and `/i18n.js` handlers;
+- `src/dashboard/server.go` — HTTP server: routing, JSON helpers, `/`, `/i18n.js`, `/css/*` and `/js/*` handlers;
   talks to the data sources only through the `provider.Provider` interface
 - `src/provider/` — the provider contract (`Provider` interface), shared payload types
   (`SessionNode`, `CallRec`, `TriggerResp`; JSON shape pinned by golden tests) and helpers
@@ -487,18 +531,37 @@ To add a provider:
 - `scripts/copilot-otel.sh` — enables/checks/disables the Copilot OpenTelemetry export
   (`make copilot-otel-enable|status|disable`)
 - `src/dashboard/assets.go` — serves the frontend: `{{VERSION}}` substitution
-  and dev-mode disk reads for `src/index.html` / `src/i18n.js`
+  and dev-mode disk reads for `src/index.html`, `src/i18n.js`, `src/css/`, `src/js/`
 - `src/dashboard/browser.go` — opens the dashboard in the default browser
-- `src/embed.go` — go:embed of the frontend (`src/index.html`, `src/i18n.js`, `src/sounds/`, `src/icons/`)
+- `src/embed.go` — go:embed of the frontend (`src/index.html`, `src/i18n.js`, `src/css/`, `src/js/`, `src/sounds/`, `src/icons/`)
 - `src/sounds/` — alert sounds from the freedesktop sound theme (see `src/sounds/CREDITS`)
 - `src/icons/` — provider icons shown before session names (LobeHub icons, MIT; see
   `src/icons/CREDITS`)
 - `go.mod` / `go.sum` — Go module (modernc.org/sqlite pure-Go SQLite
   driver — no CGO)
-- `src/index.html` — the UI (HTML/CSS/JS), embedded into the binary via
-  go:embed; edit-and-refresh via `make dev` / `go run ./cmd/dashboard -dev`, which
-  serves the assets from `src/` on disk — no server restart needed
-- `test/*.test.mjs` — frontend tests;
+- `src/index.html` — the UI shell: head, markup, SVG icon sprite and the
+  `<link>` / `<script src>` tags (cache-busted with `?v={{VERSION}}`) that load,
+  in order, `src/css/*.css` (styles, cascade order matters: `base.css`, `header-menus.css`,
+  `tree.css`, `span.css` (the period row under the header), `tree-rows.css` (tree-row cells,
+  value bars, tree header, project picker), `calls.css`, `cmd-modal.css`, `context.css`,
+  `dialogs.css`) and the classic (non-module)
+  scripts: `src/js/settings-sync.js` (settings shared across ports; runs first),
+  `src/i18n.js`, then the UI split by feature — `base.js` (globals, formatters, `getJson`,
+  `esc`, the pure FILTER-LOGIC block), `period.js` (the period / timeline math, a second
+  FILTER-LOGIC block), `settings.js`, `filter-controls.js` (tree and call
+  filter dialogs, highlight controls), `span.js` (the period row: range button and menu, time span bar),
+  `fav-gear.js` (favourites, rename, settings menu, prices), `tree.js` (sort, session
+  tree), `calls.js` (exchanges and AI calls tables, `refreshCalls`), `segments.js` (the
+  CMD-LOGIC block, tool runs), `charts.js`, `call-modal.js` (call details, context pie,
+  capture), `detail.js` (detail pane, selection), `header.js` (language, simple mode,
+  theme, update check), `alerts.js`, `load.js` (the /api/tree poll, `refreshTick`), `sources.js` (data
+  sources), `export.js`, `boot.js` (startup, splitter). They share one global scope, so a
+  script's top-level code may only call functions of itself or earlier scripts. Each CSS
+  and JS file starts with a one-line `contents:` comment saying what it holds.
+  All embedded into the binary via go:embed; edit-and-refresh via `make dev` /
+  `go run ./cmd/dashboard -dev`, which serves the assets from `src/` on disk — no server restart needed
+- `test/*.test.mjs` — frontend tests; `test/page.mjs` reads the script order from
+  index.html and runs the shipped scripts in a vm (one global scope, like the browser);
   `make test` = `go test ./...` + `node --test` over them
 - `idea-plugin/` — JetBrains IDE plugin (Java sources in `src/main/java/arturfaizov/aisessions/`,
   `plugin.xml` and icons in `src/main/resources/`, Gradle build with wrapper)

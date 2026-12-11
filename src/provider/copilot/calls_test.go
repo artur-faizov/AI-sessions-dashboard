@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,10 +16,10 @@ func TestCallsOutputOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []provider.CallRec{
-		{Mid: "m-p1", Time: parseMS("2026-01-01T10:00:03Z"), Out: 100, Hu: provider.TrigText},
-		{Mid: "m-p2", Time: parseMS("2026-01-01T10:00:07Z"), Out: 50},
-		{Mid: "m-p3", Time: parseMS("2026-01-01T10:00:09Z"), Out: 5},
-		{Mid: "m-p4", Time: parseMS("2026-01-01T10:00:11Z"), Out: 8, Hu: provider.TrigText},
+		{Mid: "m-p1", Time: parseMS("2026-01-01T10:00:03Z"), Out: 100, Hu: provider.TrigText, Dur: 1000},
+		{Mid: "m-p2", Time: parseMS("2026-01-01T10:00:07Z"), Out: 50, Dur: 2000},
+		{Mid: "m-p3", Time: parseMS("2026-01-01T10:00:09Z"), Out: 5, Dur: 1000},
+		{Mid: "m-p4", Time: parseMS("2026-01-01T10:00:11Z"), Out: 8, Hu: provider.TrigText, Dur: 1000},
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("calls = %+v", calls)
@@ -41,7 +42,7 @@ func TestCallsSubagent(t *testing.T) {
 func TestCallsShutdownRootAreOutputOnly(t *testing.T) {
 	p, _ := fixtureRoot(t)
 	calls, _ := p.SessionCalls("shutdown-0003")
-	if len(calls) != 2 || calls[0] != (provider.CallRec{Mid: "m-d1", Time: parseMS("2026-01-01T10:00:02Z"), Out: 100, Hu: provider.TrigText}) {
+	if len(calls) != 2 || calls[0] != (provider.CallRec{Mid: "m-d1", Time: parseMS("2026-01-01T10:00:02Z"), Out: 100, Hu: provider.TrigText, Dur: 1000}) {
 		t.Fatalf("calls = %+v", calls)
 	}
 }
@@ -50,8 +51,8 @@ func TestCallsFromUsageRows(t *testing.T) {
 	p := fixtureWithDB(t)
 	calls, _ := p.SessionCalls("rows-0005")
 	want := []provider.CallRec{
-		{Mid: "m-r1", Time: parseMS("2026-01-01T10:00:02Z"), In: 10, Cr: 100, Cw: 5, Out: 20, Reason: 2, Ctx: 115, Hu: provider.TrigText},
-		{Mid: "m-r2", Time: parseMS("2026-01-01T10:00:03Z"), In: 12, Cr: 200, Out: 30, Ctx: 212},
+		{Mid: "m-r1", Time: parseMS("2026-01-01T10:00:02Z"), In: 10, Cr: 100, Cw: 5, Out: 20, Reason: 2, Ctx: 115, Hu: provider.TrigText, Dur: 1000},
+		{Mid: "m-r2", Time: parseMS("2026-01-01T10:00:03Z"), In: 12, Cr: 200, Out: 30, Ctx: 212, Dur: 1000},
 	}
 	if len(calls) != 2 || calls[0] != want[0] || calls[1] != want[1] {
 		t.Fatalf("calls = %+v", calls)
@@ -130,10 +131,10 @@ func TestCallsFromOTelSpans(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []provider.CallRec{
-		{Mid: "m-o1", Time: parseMS("2026-01-01T11:00:02Z"), In: 7, Cr: 23545, Cw: 448, Out: 86, Ctx: 24000, Hu: provider.TrigText},
-		{Mid: "m-o2", Time: parseMS("2026-01-01T11:00:09Z"), In: 16, Cr: 24000, Cw: 600, Out: 120, Reason: 12, Ctx: 24616},
+		{Mid: "m-o1", Time: parseMS("2026-01-01T11:00:02Z"), In: 7, Cr: 23545, Cw: 448, Out: 86, Ctx: 24000, Hu: provider.TrigText, Dur: 1000},
+		{Mid: "m-o2", Time: parseMS("2026-01-01T11:00:09Z"), In: 16, Cr: 24000, Cw: 600, Out: 120, Reason: 12, Ctx: 24616, Dur: 1000},
 		// No matched span: output from outputTokens only, ctx 0.
-		{Mid: "m-o3", Time: parseMS("2026-01-01T11:00:10Z"), Out: 30, Hu: provider.TrigText},
+		{Mid: "m-o3", Time: parseMS("2026-01-01T11:00:10Z"), Out: 30, Hu: provider.TrigText, Dur: 500},
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("calls = %+v", calls)
@@ -149,8 +150,8 @@ func TestCallsOTelSubagentOutputOnly(t *testing.T) {
 	p, _ := fixtureRoot(t)
 	calls, _ := p.SessionCalls("otel-0006/call-O")
 	want := []provider.CallRec{
-		{Mid: "m-oa1", Time: parseMS("2026-01-01T11:00:05Z"), Out: 200},
-		{Mid: "m-oa2", Time: parseMS("2026-01-01T11:00:06Z"), Out: 300},
+		{Mid: "m-oa1", Time: parseMS("2026-01-01T11:00:05Z"), Out: 200, Dur: 1000},
+		{Mid: "m-oa2", Time: parseMS("2026-01-01T11:00:06Z"), Out: 300, Dur: 1000},
 	}
 	if len(calls) != 2 || calls[0] != want[0] || calls[1] != want[1] {
 		t.Fatalf("calls = %+v", calls)
@@ -167,7 +168,7 @@ func TestCallsOTelGrowingExport(t *testing.T) {
 	appendFile(t, filepath.Join(root, "otel", "export.jsonl"), "\n"+
 		`{"type":"span","spanId":"sp-o3","name":"chat","attributes":{"gen_ai.operation.name":"chat","gen_ai.conversation.id":"otel-0006","gen_ai.response.id":"api-o3","gen_ai.usage.input_tokens":25000,"gen_ai.usage.output_tokens":31,"gen_ai.usage.cache_read_input_tokens":24616}}`+"\n")
 	calls, _ = p.SessionCalls("otel-0006")
-	if calls[2] != (provider.CallRec{Mid: "m-o3", Time: parseMS("2026-01-01T11:00:10Z"), In: 384, Cr: 24616, Out: 31, Ctx: 25000, Hu: provider.TrigText}) {
+	if calls[2] != (provider.CallRec{Mid: "m-o3", Time: parseMS("2026-01-01T11:00:10Z"), In: 384, Cr: 24616, Out: 31, Ctx: 25000, Hu: provider.TrigText, Dur: 500}) {
 		t.Fatalf("m-o3 = %+v", calls[2])
 	}
 	roots, _ := p.BuildTree(fixtureNow)
@@ -209,5 +210,73 @@ func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
 	walk(roots)
 	if nonzero == 0 || seen < 2 {
 		t.Fatalf("fixture checked %d nodes, %d with a start ctx", seen, nonzero)
+	}
+}
+
+func TestSessionTriggersMatchCallTrigger(t *testing.T) {
+	p, _ := fixtureRoot(t)
+	for _, sid := range []string{"plain-0001", "sub-0002", "sub-0002/call-B", "otel-0006"} {
+		calls, err := p.SessionCalls(sid)
+		if err != nil || len(calls) == 0 {
+			t.Fatalf("%s calls = %+v, %v", sid, calls, err)
+		}
+		got, err := p.SessionTriggers(sid, append(calls, provider.CallRec{Mid: "no-such-mid"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(calls) {
+			t.Fatalf("%s: %d triggers for %d calls", sid, len(got), len(calls))
+		}
+		for _, c := range calls {
+			want, _ := p.CallTrigger(c.Mid)
+			if !reflect.DeepEqual(got[c.Mid], want) {
+				t.Fatalf("%s trigger of %s = %+v, want %+v", sid, c.Mid, got[c.Mid], want)
+			}
+		}
+	}
+	if _, err := p.SessionTriggers("no-such-session", nil); err == nil {
+		t.Fatal("unknown session: want an error")
+	}
+}
+
+// Copilot records a reply when it ends: its request went out with the item
+// before it, or with the subagent's start for the subagent's first call.
+func TestCallsDurFromInput(t *testing.T) {
+	p, _ := fixtureRoot(t)
+	calls, _ := p.SessionCalls("sub-0002/call-B")
+	if len(calls) != 2 || calls[0].Time-calls[0].Dur != parseMS("2026-01-01T10:00:07Z") ||
+		calls[1].Dur != 1000 || calls[0].End != 0 || calls[1].End != 0 {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
+
+// A human message no reply answers yet is a wait already: the session's
+// wall time runs to it.
+func TestTreePendingHumanInput(t *testing.T) {
+	p, root := fixtureRoot(t)
+	appendFile(t, filepath.Join(root, "session-state", "plain-0001", "events.jsonl"), "\n"+
+		`{"type": "user.message", "data": {"content": "One more thing"}, "id": "ev-0099", "timestamp": "2026-01-01T10:00:20.000Z"}`+"\n")
+	roots, _ := p.BuildTree(fixtureNow)
+	n := findNode(roots, "plain-0001")
+	// wall 10:00:00..10:00:20; waited 10:00:09..10:00:10 and 10:00:11..10:00:20
+	if n == nil || n.Wait != 10_000 || n.Dur != 10_000 {
+		t.Fatalf("node = %+v", n)
+	}
+}
+
+// A request starts no earlier than the stream's start (a fork inherits older
+// messages) nor the previous call's end (spans must not overlap).
+func TestCallsDurClampedStart(t *testing.T) {
+	s := newSession("s", "/d")
+	s.startMS = 5000
+	s.streams[""].items = []*item{
+		{kind: kindUser, timeMS: 1000, text: "inherited", human: true},
+		{kind: kindAssistant, timeMS: 6000, mid: "a1"},
+		{kind: kindTool, timeMS: 5800, toolName: "view"}, // logged out of order
+		{kind: kindAssistant, timeMS: 7000, mid: "a2"},
+	}
+	calls := s.calls("", tokenData{})
+	if len(calls) != 2 || calls[0].Dur != 1000 || calls[1].Dur != 1000 {
+		t.Fatalf("calls = %+v", calls)
 	}
 }

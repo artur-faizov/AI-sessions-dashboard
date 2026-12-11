@@ -1,14 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { runMain } from './page.mjs';
 
-// Runs the shipped inline script of index.html with a minimal DOM stub and
+// Runs the shipped page scripts (see page.mjs) with a minimal DOM stub and
 // drives the attention alerts through successive /api/tree polls.
-const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-// the main inline script follows i18n.js (an earlier one syncs settings)
-const script = /<script src="\/i18n\.js"><\/script>\s*<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
-assert.ok(script, 'inline script not found in index.html');
 
 class El {
     constructor(name) {
@@ -18,7 +14,7 @@ class El {
         this.title = '';
         this.hidden = false;
         this.value = '';
-        this.style = {};
+        this.style = {setProperty() {}, removeProperty() {}};
         this.dataset = {};
         const cls = new Set();
         this.classList = {
@@ -27,13 +23,15 @@ class El {
         };
     }
     addEventListener() {}
+    setAttribute(k, v) { (this.attrs ||= {})[k] = String(v); }
     scrollIntoView() {}
     querySelector() { return null; }
     querySelectorAll() { return []; }
     getBoundingClientRect() { return {right: 0, width: 0}; }
 }
 
-function boot(first, store = {}) {
+// extra: globals added to (or replacing) the page context, e.g. navigator
+function boot(first, store = {}, extra = {}) {
     const els = new Map();
     const el = sel => {
         if (sel.includes(' ')) return null; // descendant lookups: nothing rendered inside the stubs
@@ -41,11 +39,12 @@ function boot(first, store = {}) {
         return els.get(sel);
     };
     let tree = first; // the page's own first load reads it: the baseline
-    const played = [];
+    const played = [], docOn = {};
     const ctx = {
         document: {
             documentElement: new El('html'), title: '', body: new El('body'),
-            querySelector: el, querySelectorAll: () => [], addEventListener() {},
+            querySelector: el, querySelectorAll: () => [],
+            addEventListener: (ev, fn) => (docOn[ev] = docOn[ev] || []).push(fn),
         },
         fetch: async u => u.replace(/\?.*$/, '') === '/api/tree' ? {ok: true, json: async () => tree} : {ok: false, status: 404},
         I18N: {tr: k => k, LANGS: [], curLang: () => 'en', setLang() {}, locale: () => 'en-US'},
@@ -60,14 +59,18 @@ function boot(first, store = {}) {
         },
         CSS: {escape: s => s},
         window: {addEventListener() {}},
+        matchMedia: () => ({matches: false, addEventListener() {}}),
         setInterval: () => 0,
+        AbortController,
         setTimeout: () => 0,
         clearTimeout() {},
         console,
+        ...extra,
     };
-    vm.runInNewContext(script[1], ctx);
+    runMain(ctx);
     return {
         ctx, els, played, store,
+        fire: ev => (docOn[ev] || []).forEach(fn => fn({type: ev})),
         async poll(t) {
             tree = t;
             await ctx.load();
@@ -146,7 +149,7 @@ test('toggles: off by choice silences sound and hides blinking; marks survive a 
     await b.poll([sess({state: 'ask'})]);
     assert.deepEqual(b.played, []);
     assert.ok(!b.row().includes('attn'));
-    assert.ok(b.els.get('#sndbtn').classList.has('off'));
+    assert.ok(!b.els.get('#sndbtn').checked, 'the sound checkbox in settings is off');
 
     const r = boot([sess({state: 'ask'})], {...b.store, alerts: JSON.stringify({sound: true, blink: true})});
     await settle();
@@ -204,4 +207,35 @@ test('every sound in the list has a label and the picker shows them all', () => 
     const html = b.els.get('#sndsel').innerHTML;
     for (const id of ids) assert.ok(html.includes(`value="${id}"`), id);
     assert.deepEqual(Object.keys(b.run('SND_LABEL')).sort(), [...ids].sort());
+});
+
+test('a browser-blocked sound shows on the gear button too, until the first interaction', async () => {
+    const nav = {userActivation: {hasBeenActive: false}};
+    const b = boot([sess()], {}, {navigator: nav});
+    const gear = b.els.get('#gearbtn'), chk = b.els.get('#sndchk');
+    assert.ok(chk.classList.has('blocked'), 'the sound checkbox in the closed menu is amber');
+    assert.ok(gear.classList.has('blocked'), 'the gear in the header is amber');
+    assert.equal(gear.title, 'alert.sound.blocked');
+
+    b.fire('pointerdown'); // any click unlocks audio
+    assert.ok(!chk.classList.has('blocked'));
+    assert.ok(!gear.classList.has('blocked'), 'the gear turns back to normal');
+    assert.equal(gear.title, 'gear.title');
+
+    // the autoplay policy rejects a later play: amber again until a key or click
+    const r = boot([sess({state: 'busy'})], {}, {
+        Audio: class { play() { return Promise.reject(new Error('NotAllowedError')); } },
+    });
+    await settle();
+    assert.ok(!r.els.get('#gearbtn').classList.has('blocked'), 'no navigator.userActivation: not blocked up front');
+    await r.poll([sess({state: 'ask'})]);
+    await settle();
+    assert.ok(r.els.get('#gearbtn').classList.has('blocked'), 'a rejected play marks the gear');
+    r.fire('keydown');
+    assert.ok(!r.els.get('#gearbtn').classList.has('blocked'));
+
+    // sound switched off: nothing to warn about
+    const off = boot([sess()], {alerts: JSON.stringify({sound: false})}, {navigator: nav});
+    assert.ok(!off.els.get('#gearbtn').classList.has('blocked'));
+    assert.equal(off.els.get('#gearbtn').title, 'gear.title');
 });

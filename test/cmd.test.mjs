@@ -1,13 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { mainSource } from './page.mjs';
 
-// The command layout and search detection live inside index.html between
+// The command layout and search detection live inside src/js/segments.js between
 // CMD-LOGIC marker comments; this runs that exact block in a sandbox.
-const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-const block = /\/\/\s*CMD-LOGIC-START([\s\S]*?)\/\/\s*CMD-LOGIC-END/.exec(html);
-assert.ok(block, 'CMD-LOGIC block not found in index.html');
+const block = /\/\/\s*CMD-LOGIC-START([\s\S]*?)\/\/\s*CMD-LOGIC-END/.exec(mainSource);
+assert.ok(block, 'CMD-LOGIC block not found in the page scripts');
 const mod = { exports: {} };
 vm.runInNewContext(block[1] + '\nmodule.exports = {cmdParts, searchOnly};', { module: mod });
 const { cmdParts, searchOnly } = mod.exports;

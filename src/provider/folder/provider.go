@@ -158,7 +158,44 @@ func parse(path string) *File {
 		return nil
 	}
 	relabel(f.Tree, f.Names, f.Sessions)
+	if f.Source == "claude" {
+		toolCase(&f)
+	}
 	return &f
+}
+
+// toolCase relabels Claude tool-result triggers of older exports: they stored
+// case "user" for a call fed only tool output, which the provider now reports
+// as "assistant". A trigger whose parts are all tools and whose call carries
+// no human input (hu) is the AI's own continuation. Old exports stored no hu
+// for an AskUserQuestion or ExitPlanMode answer followed by an isMeta line, so
+// those tools keep "user" whatever hu says.
+func toolCase(f *File) {
+	hu := map[string]provider.Trig{}
+	for _, d := range f.Sessions {
+		if d == nil {
+			continue
+		}
+		for _, c := range d.Calls {
+			hu[c.Mid] = c.Hu
+		}
+	}
+	for mid, t := range f.Triggers {
+		if h, ok := hu[mid]; !ok || h != provider.TrigNone || t == nil || t.Case != "user" || len(t.Parts) == 0 {
+			continue
+		}
+		tools := true
+		for _, p := range t.Parts {
+			m, ok := p.(map[string]any)
+			if !ok || m["kind"] != "tool" || m["tool"] == "AskUserQuestion" || m["tool"] == "ExitPlanMode" {
+				tools = false
+				break
+			}
+		}
+		if tools {
+			t.Case = "assistant"
+		}
+	}
 }
 
 // relabel marks every node as imported and applies the exported local names
