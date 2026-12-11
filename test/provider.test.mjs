@@ -34,6 +34,7 @@ class El {
     dispatch(ev) { for (const fn of this.handlers[ev] || []) fn(); }
     focus() {}
     scrollIntoView() {}
+    remove() {}
     querySelector() { return null; }
     querySelectorAll() { return []; }
     getBoundingClientRect() { return {right: 0, width: 0}; }
@@ -91,6 +92,7 @@ function boot({routes = {}, stored = null} = {}) {
         window: {addEventListener() {}},
         CSS: {escape: s => s},
         setInterval: () => 0,
+        clearInterval() {},
         setTimeout,
         clearTimeout,
         console,
@@ -161,7 +163,7 @@ test('a capturable call without a capture offers to capture', async () => {
     const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': []}});
     await settle();
     const html = ctx.renderCtx({ctx: 100, items: ctxItems, capturable: true}, 0);
-    assert.match(html, /id="ctxcapbtn" onclick="ctxCapture\(0\)">ctx\.cap\.btn</);
+    assert.match(html, /id="ctxcapbtn"[^>]* onclick="ctxCapture\(0\)">ctx\.cap\.btn</);
     assert.ok(html.includes('ctx.cap.explain'));
     assert.ok(!html.includes('ctx.cap.again'));
 });
@@ -173,6 +175,7 @@ test('a stored capture shows its origin, a recapture button and the capture-awar
         capture: {time: Date.UTC(2026, 0, 2), tool: 'opencode', version: '2.5.1', model: 'gis/coding-medium', dir: 'C:\\p'},
         items: [{kind: 'tools', label: 'bash', tokens: 60, est: 'text'}, {kind: 'hidden', tokens: 5, est: 'inferred'}]}, 0);
     assert.ok(html.includes('ctx.cap.again') && html.includes('ctx.cap.hint'));
+    assert.match(html, /class="fbtn ctxcapre"[^>]*>↻ ctx\.cap\.again</, 'recapture is a full button with an icon');
     assert.ok(html.includes('opencode 2.5.1') && html.includes('gis/coding-medium'));
     assert.ok(html.includes('ctx.kind.hidden.cap'), 'the small rest is named after the capture');
     assert.ok(html.includes('>bash · '), 'tools open into named rows');
@@ -198,4 +201,44 @@ test('capturing posts to /api/capture and redraws the box, or shows the error', 
     reply = {status: 200, body: {ctx: 100, capturable: true, capture: {time: 1, tool: 'opencode', version: '2.5.1', model: 'm'}, items: ctxItems}};
     await ctx.ctxCapture(0);
     assert.ok(ctx.els.get('#ccompbox').innerHTML.includes('ctx.cap.again'), 'box redrawn with the capture');
+});
+
+test('opening a capturable call without a capture starts one, once', async () => {
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': []}});
+    await settle();
+    vm.runInContext("CALLS = [{mid: 'opencode:m1', n: 1, ctx: 100}]; curCall = 0;", ctx);
+    const log = [];
+    let ctxReply = {ctx: 100, capturable: true, items: ctxItems};
+    ctx.fetch = async (u, init = {}) => {
+        log.push((init.method || 'GET') + ' ' + u);
+        const body = u.startsWith('/api/capture/') ? {error: 'boom'} : ctxReply;
+        const status = u.startsWith('/api/capture/') ? 500 : 200;
+        return {ok: status < 400, status, json: async () => body};
+    };
+    await ctx.ctxShow(0);
+    await settle();
+    assert.deepEqual(log, ['GET /api/context/opencode%3Am1', 'POST /api/capture/opencode%3Am1']);
+    // a failed automatic run is not repeated when the call is opened again
+    await ctx.ctxShow(0);
+    await settle();
+    assert.deepEqual(log.slice(2), ['GET /api/context/opencode%3Am1']);
+});
+
+test('a call that already has a capture, or is not capturable, does not start one', async () => {
+    for (const reply of [
+        {ctx: 100, capturable: true, capture: {time: 1, tool: 'opencode'}, items: ctxItems},
+        {ctx: 100, items: ctxItems},
+    ]) {
+        const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': []}});
+        await settle();
+        vm.runInContext("CALLS = [{mid: 'opencode:m1', n: 1, ctx: 100}]; curCall = 0;", ctx);
+        const log = [];
+        ctx.fetch = async (u, init = {}) => {
+            log.push((init.method || 'GET') + ' ' + u);
+            return {ok: true, status: 200, json: async () => reply};
+        };
+        await ctx.ctxShow(0);
+        await settle();
+        assert.deepEqual(log, ['GET /api/context/opencode%3Am1']);
+    }
 });

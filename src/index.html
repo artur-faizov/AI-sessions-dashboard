@@ -2253,9 +2253,35 @@
         }
 
         .ctxcapre {
-            padding: 1px 8px;
-            font-size: 12px;
-            margin-left: 6px
+            border-color: var(--acc);
+            color: var(--acc);
+            font-weight: 600;
+            margin-left: auto;
+            white-space: nowrap
+        }
+
+        .ctxcapline {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            font-size: 13px
+        }
+
+        .ctxbar {
+            height: 6px;
+            margin: 6px 0 4px;
+            border-radius: 3px;
+            background: var(--line);
+            overflow: hidden
+        }
+
+        .ctxbar > i {
+            display: block;
+            height: 100%;
+            width: 0;
+            background: var(--acc);
+            transition: width .3s linear
         }
 
         .ctxcap .fbtn:disabled {
@@ -2263,8 +2289,8 @@
             cursor: default
         }
 
-        .ctxcapline {
-            font-size: 13px
+        .ctxcapline > span {
+            flex: 1 1 auto
         }
 
         #ctxcapst:not(:empty) {
@@ -2276,23 +2302,6 @@
             color: #f7768e
         }
 
-        .ctxspin {
-            display: inline-block;
-            width: 10px;
-            height: 10px;
-            margin-right: 6px;
-            vertical-align: -1px;
-            border: 2px solid var(--line);
-            border-top-color: var(--acc);
-            border-radius: 50%;
-            animation: ctxspin .8s linear infinite
-        }
-
-        @keyframes ctxspin {
-            to {
-                transform: rotate(360deg)
-            }
-        }
 
         .tblock.reply pre.prompt {
             border-color: rgba(187, 154, 247, .6);
@@ -5169,12 +5178,12 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     function ctxCapBlock(j, idx) {
         if (!j.capturable) return '';
         const cap = j.capture;
-        const btn = (cls, key) => `<button class="fbtn ${cls}" id="ctxcapbtn" onclick="ctxCapture(${idx})">${tr(key)}</button>`;
-        if (!cap) return `<div class="ctxcap">${btn('ctxcapgo', 'ctx.cap.btn')}<div class="ctxnote">${tr('ctx.cap.explain')}</div><div id="ctxcapst"></div></div>`;
+        const btn = (cls, key, ic) => `<button class="fbtn ${cls}" id="ctxcapbtn" title="${esc(tr('ctx.cap.explain'))}" onclick="ctxCapture(${idx})">${ic}${tr(key)}</button>`;
+        if (!cap) return `<div class="ctxcap">${btn('ctxcapgo', 'ctx.cap.btn', '')}<div class="ctxnote">${tr('ctx.cap.explain')}</div><div id="ctxcapst"></div></div>`;
         const what = [tr('ctx.cap.when', {t: esc(when(cap.time))})];
         if (cap.tool) what.push(esc(cap.tool + (cap.version ? ' ' + cap.version : '')));
         if (cap.model) what.push(esc(cap.model));
-        return `<div class="ctxcap"><div class="ctxcapline">${what.join(' · ')} ${btn('ctxcapre', 'ctx.cap.again')}</div><div class="ctxnote">${tr('ctx.cap.hint')}</div><div id="ctxcapst"></div></div>`;
+        return `<div class="ctxcap"><div class="ctxcapline"><span>${what.join(' · ')}</span>${btn('ctxcapre', 'ctx.cap.again', '↻ ')}</div><div class="ctxnote">${tr('ctx.cap.hint')}</div><div id="ctxcapst"></div></div>`;
     }
 
     function renderCtx(j, idx) {
@@ -5222,10 +5231,40 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
             }
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const j = await r.json();
-            if (curCall === idx) box.innerHTML = renderCtx(j, idx);
+            if (curCall !== idx) return;
+            box.innerHTML = renderCtx(j, idx);
+            // no capture yet: take one at once, but only once per call and page
+            // load, so a failing run is not repeated on every open
+            if (j.capturable && !j.capture && !CAP_AUTO.has(c.mid)) {
+                CAP_AUTO.add(c.mid);
+                ctxCapture(idx);
+            }
         } catch (e) {
             if (curCall === idx) box.innerHTML = `<div class="empty">${tr('load.fail', {msg: esc(e.message)})}</div>`;
         }
+    }
+
+    // CAP_AUTO holds the calls whose capture was started on open.
+    const CAP_AUTO = new Set();
+    // CAP_TYPICAL_MS is a typical run; the server reports no progress, so the
+    // bar fills by time, approaching (never reaching) the end until it answers.
+    const CAP_TYPICAL_MS = 5000;
+
+    function ctxCapProgress(st) {
+        const t0 = Date.now();
+        st.innerHTML = `<div class="ctxbar"><i></i></div><span class="ctxcapsec"></span>`;
+        const bar = st.querySelector('.ctxbar > i'), sec = st.querySelector('.ctxcapsec');
+        const tick = () => {
+            const ms = Date.now() - t0;
+            if (bar) bar.style.width = (95 * (1 - Math.exp(-2 * ms / CAP_TYPICAL_MS))).toFixed(1) + '%';
+            if (sec) sec.textContent = tr('ctx.cap.running', {s: Math.floor(ms / 1000)});
+        };
+        tick();
+        const id = setInterval(tick, 250);
+        return () => {
+            clearInterval(id);
+            if (bar) bar.style.width = '100%';
+        };
     }
 
     // ctxCapture runs opencode once against the server's fake API (a few
@@ -5235,14 +5274,16 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         if (!c || !box) return;
         const btn = document.querySelector('#ctxcapbtn'), st = document.querySelector('#ctxcapst');
         if (btn) btn.disabled = true;
-        if (st) st.innerHTML = `<span class="ctxspin"></span>${tr('ctx.cap.running')}`;
+        const stop = st ? ctxCapProgress(st) : () => {};
         try {
             const r = await fetch('/api/capture/' + encodeURIComponent(c.mid),
                 {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'}});
             const j = await r.json().catch(() => ({}));
+            stop();
             if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status);
             if (curCall === idx) box.innerHTML = renderCtx(j, idx);
         } catch (e) {
+            stop();
             if (curCall !== idx) return;
             const b = document.querySelector('#ctxcapbtn'), s = document.querySelector('#ctxcapst');
             if (b) b.disabled = false;
