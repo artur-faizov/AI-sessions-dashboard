@@ -20,7 +20,12 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.7</b></p>
+  <change-notes><![CDATA[<p><b>3.4.8</b></p>
+    <ul>
+      <li>Claude Code: reasoning (thinking) tokens are shown per call and per session, taken from
+        newer transcripts; output no longer includes them</li>
+    </ul>
+    <p><b>3.4.7</b></p>
     <ul>
       <li>Start context: a pie of the first call's context (system prompt, tools, instructions, skills) sits
         left of the session timeline; click it for the breakdown</li>

@@ -1087,3 +1087,40 @@ func TestClaudeStartCtxMatchesFirstCall(t *testing.T) {
 		t.Fatalf("checked %d nodes, want %d", seen, len(want))
 	}
 }
+
+// Newer transcripts record the thinking share of output_tokens; it is split
+// out as reasoning (out keeps the rest), and older lines without it stay 0.
+func TestClaudeThinkingTokensAsReasoning(t *testing.T) {
+	p, dir := claudeFixture(t, "-home-x-proj")
+	writeLines(t, filepath.Join(dir, "s1.jsonl"),
+		userLine("u1", "2026-09-03T13:28:27.679Z", "think hard"),
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-09-03T13:28:28.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":50,"output_tokens_details":{"thinking_tokens":42}}}}`,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-09-03T13:28:29.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":5,"output_tokens":7}}}`,
+		// a broken count larger than the output is capped at the output
+		`{"type":"assistant","uuid":"a3","timestamp":"2026-09-03T13:28:30.000Z","cwd":"/home/x/proj","sessionId":"s1","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":5,"output_tokens":3,"output_tokens_details":{"thinking_tokens":9}}}}`,
+	)
+	calls, err := p.SessionCalls("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]int64{{8, 42}, {7, 0}, {0, 3}}
+	if len(calls) != len(want) {
+		t.Fatalf("calls %s", jdump(calls))
+	}
+	for i, w := range want {
+		if calls[i].Out != w[0] || calls[i].Reason != w[1] {
+			t.Errorf("call %d out/reason = %d/%d, want %d/%d", i, calls[i].Out, calls[i].Reason, w[0], w[1])
+		}
+	}
+	roots, err := p.BuildTree(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := findNode(roots, "s1")
+	if n == nil || n.Out != 15 || n.Reason != 45 {
+		t.Fatalf("node out/reason: %s", jdump(n))
+	}
+	if m := n.ByModel["m1"]; m == nil || m.Out != 15 || m.Reason != 45 {
+		t.Fatalf("by model: %s", jdump(n.ByModel))
+	}
+}

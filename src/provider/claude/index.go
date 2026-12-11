@@ -19,14 +19,17 @@ import (
 
 // --- normalized transcript model ---
 
-type claudeUsage struct{ in, out, cr, cw int64 }
+// claudeUsage is one response's usage. out includes think: Anthropic bills
+// thinking as output; newer Claude Code transcripts also record its share
+// (output_tokens_details.thinking_tokens), older ones leave think 0.
+type claudeUsage struct{ in, out, cr, cw, think int64 }
 
 func (u claudeUsage) nonzero() bool {
 	return u.in != 0 || u.out != 0 || u.cr != 0 || u.cw != 0
 }
 
 func (u claudeUsage) max(o claudeUsage) claudeUsage {
-	return claudeUsage{max(u.in, o.in), max(u.out, o.out), max(u.cr, o.cr), max(u.cw, o.cw)}
+	return claudeUsage{max(u.in, o.in), max(u.out, o.out), max(u.cr, o.cr), max(u.cw, o.cw), max(u.think, o.think)}
 }
 
 type claudeToolUse struct {
@@ -125,10 +128,17 @@ type claudeRawUsage struct {
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 	OutputTokens             int64 `json:"output_tokens"`
+	OutputTokensDetails      *struct {
+		ThinkingTokens int64 `json:"thinking_tokens"`
+	} `json:"output_tokens_details"`
 }
 
 func (u *claudeRawUsage) usage() claudeUsage {
-	return claudeUsage{in: u.InputTokens, out: u.OutputTokens, cr: u.CacheReadInputTokens, cw: u.CacheCreationInputTokens}
+	r := claudeUsage{in: u.InputTokens, out: u.OutputTokens, cr: u.CacheReadInputTokens, cw: u.CacheCreationInputTokens}
+	if d := u.OutputTokensDetails; d != nil {
+		r.think = min(max(0, d.ThinkingTokens), r.out)
+	}
+	return r
 }
 
 type claudeRawBlock struct {
@@ -803,7 +813,7 @@ func (f *claudeFile) buildCalls() []provider.CallRec {
 			calls = append(calls, provider.CallRec{
 				Mid: m.mid, Time: m.timeMS,
 				In: m.usage.in, Cr: m.usage.cr, Cw: m.usage.cw,
-				Out: m.usage.out, Reason: 0,
+				Out: m.usage.out - m.usage.think, Reason: m.usage.think,
 				Ctx:   m.usage.in + m.usage.cr + m.usage.cw,
 				Hu:    f.humanTrig(prev),
 				Model: m.model, Dur: dur, End: end,
@@ -967,7 +977,7 @@ func (f *claudeFile) promptTitle() string {
 	return ""
 }
 
-func (f *claudeFile) stats() (in, out, cr, cw, maxctx int64, model string, beats []provider.Beat, byModel map[string]*provider.SubtreeSums) {
+func (f *claudeFile) stats() (in, out, reason, cr, cw, maxctx int64, model string, beats []provider.Beat, byModel map[string]*provider.SubtreeSums) {
 	byModel = map[string]*provider.SubtreeSums{}
 	var lastIn *claudeMsg // the request goes out right after the last input line
 	for _, m := range f.messages {
@@ -979,7 +989,8 @@ func (f *claudeFile) stats() (in, out, cr, cw, maxctx int64, model string, beats
 			continue
 		}
 		in += m.usage.in
-		out += m.usage.out
+		out += m.usage.out - m.usage.think
+		reason += m.usage.think
 		cr += m.usage.cr
 		cw += m.usage.cw
 		if ctx := m.usage.in + m.usage.cr + m.usage.cw; ctx > maxctx {
@@ -989,7 +1000,7 @@ func (f *claudeFile) stats() (in, out, cr, cw, maxctx int64, model string, beats
 			model = m.model
 		}
 		provider.ByModelAdd(byModel, m.model, &provider.SubtreeSums{
-			In: m.usage.in, Out: m.usage.out,
+			In: m.usage.in, Out: m.usage.out - m.usage.think, Reason: m.usage.think,
 			Cr: m.usage.cr, Cw: m.usage.cw,
 		})
 		b := provider.Beat{m.timeMS, max(m.endMS, m.timeMS)}
@@ -998,7 +1009,7 @@ func (f *claudeFile) stats() (in, out, cr, cw, maxctx int64, model string, beats
 		}
 		beats = append(beats, b)
 	}
-	return in, out, cr, cw, maxctx, model, beats, byModel
+	return in, out, reason, cr, cw, maxctx, model, beats, byModel
 }
 
 // trigger builds the trigger response for a call mid, reporting ok=false when
@@ -1138,7 +1149,7 @@ func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, 
 	for id, n := range nodes {
 		if provider.WantBeats(n, beatsFrom) {
 			f := idx.lookup(id).file
-			_, _, _, _, _, _, beats, _ := f.stats()
+			_, _, _, _, _, _, _, beats, _ := f.stats()
 			slices.SortFunc(beats, func(a, b provider.Beat) int { return cmp.Compare(a[0], b[0]) })
 			// A busy session whose transcript ends on an input line has its
 			// next request in flight.
@@ -1157,7 +1168,7 @@ func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, 
 }
 
 func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode {
-	in, out, cr, cw, maxctx, model, _, byModel := s.file.stats()
+	in, out, reason, cr, cw, maxctx, model, _, byModel := s.file.stats()
 	var modelV any
 	if model != "" {
 		modelV = model
@@ -1172,6 +1183,7 @@ func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode
 		MaxCtx:   maxctx,
 		In:       in,
 		Out:      out,
+		Reason:   reason,
 		Cr:       cr,
 		Cw:       cw,
 		Created:  s.file.firstMS,
