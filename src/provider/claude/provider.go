@@ -13,9 +13,10 @@ import (
 
 // Provider reads Claude Code session transcripts from the projects dir.
 type Provider struct {
-	root  *provider.Root
-	mu    sync.Mutex
-	cache map[string]cachedFile
+	root    *provider.Root
+	mu      sync.Mutex // serializes scans and the per-file parsers
+	cacheMu sync.Mutex // guards cache while loadAll parses files in parallel
+	cache   map[string]cachedFile
 }
 
 var _ provider.Provider = (*Provider)(nil)

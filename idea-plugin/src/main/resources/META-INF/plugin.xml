@@ -20,7 +20,12 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.4</b></p>
+  <change-notes><![CDATA[<p><b>3.4.5</b></p>
+    <ul>
+      <li>Faster: the first load parses session files on all CPU cores (about 4× quicker on large
+        histories), and refreshes recompute only what changed</li>
+    </ul>
+    <p><b>3.4.4</b></p>
     <ul>
       <li>Dashboard settings (filters, time span, alerts, data sources, language) are the same on every port:
         kept in the user config dir instead of only the browser storage of one port</li>
