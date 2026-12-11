@@ -20,7 +20,12 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.4.9</b></p>
+  <change-notes><![CDATA[<p><b>3.4.10</b></p>
+    <ul>
+      <li>Export: the dialog lists the sessions the filtered session list shows (what you see is what
+        you export), instead of favourites + updated in the last hour</li>
+    </ul>
+    <p><b>3.4.9</b></p>
     <ul>
       <li>Build: release workflow moved to current GitHub Actions versions (Node 24)</li>
     </ul>

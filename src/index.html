@@ -3356,14 +3356,6 @@
         try { return decodeURIComponent(m[1]); } catch (e) { return null; }
     }
 
-    // Sessions offered by the export dialog: top-level sessions that are
-    // favourites or were updated within the last hour, newest first.
-    const EXPORT_RECENT_MS = 60 * 60 * 1000;
-    function exportCandidates(tree, marked, nowMs) {
-        return tree.filter(n => marked.has(n.id) || n.updated >= nowMs - EXPORT_RECENT_MS)
-            .sort((a, b) => b.updated - a.updated);
-    }
-
     // Session ids are qualified by the provider that serves them ("claude:abc").
     // legacyIds maps each bare id from before the merged view to its qualified
     // id; a bare id two providers share is left out (ambiguous).
@@ -3402,7 +3394,7 @@
     if (typeof module !== 'undefined' && module.exports) module.exports = {
         modelName, nodeProvider, inRange, hmsToMs,
         treeMatchesNode, treeVisible, hotLevel, treeHotVisible, treeActiveVisible, treeRecentVisible, treeSpanVisible, periodRange, shiftSpan, spanActivity, recWinAt, recSliderPos, treeCheckedVisible, nodeDir, heartSizes, ecgPoints, ecgRises,
-        callDeltaAt, callRowMatches, visibleCallRows, displayTitle, treeFilterCount, callFilterCount, parseHashSel, exportCandidates, legacyIds, requalify,
+        callDeltaAt, callRowMatches, visibleCallRows, displayTitle, treeFilterCount, callFilterCount, parseHashSel, legacyIds, requalify,
         COST_DEF, COST, MCOST, costOf, costT, costNode, tokEqOf, resetCost
     };
     // FILTER-LOGIC-END
@@ -4344,6 +4336,7 @@
     // vertically across sessions, making start order obvious.
     let NOW = 0, SPAN_TREE = [];
     let SHOWN_IDS = new Set(); // ids of the sessions the last render put in the tree
+    let SHOWN_ROOTS = []; // top-level sessions the last render showed, in display order (the export list)
 
     function render() {
         if (document.querySelector('#tree .rninput')) return; // keep an in-progress rename alive across auto-refresh
@@ -4376,6 +4369,7 @@
         let groups = 0;
         SHOWN = {roots: 0, total: TREE.length};
         SHOWN_IDS = new Set();
+        SHOWN_ROOTS = [];
         for (const [dirName, sessions] of docmap(roots)) {
             const vis = sessions.filter(matches);
             if (!vis.length) continue;
@@ -4385,7 +4379,10 @@
                 return {tok: a.tok + tokEqOf(s.subtree), money: a.money + costNode(s)}
             }, {tok: 0, money: 0});
             h += `<div class="project">${dirName} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
-            for (const s of vis) h += node(s, 1, HEARTS);
+            for (const s of vis) {
+                SHOWN_ROOTS.push(s);
+                h += node(s, 1, HEARTS);
+            }
             h += '</ul>';
         }
         if (!groups) h += `<div class="empty">${tr('tree.empty')}</div>`;
@@ -6624,11 +6621,13 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
     // ---- export to folder / folder picker ----
     const EXP_DIR_KEY = 'export.dir';
     let expSel = new Set();
+    let expList = []; // what the session list showed when the dialog opened: what you see is what you export
     let browseCb = null, browseCur = '';
 
-    function expRows() { return exportCandidates(TREE, CHK.marked, Date.now()); }
+    function expRows() { return expList; }
 
     function expOpen() {
+        expList = SHOWN_ROOTS.slice();
         const rows = expRows();
         expSel = new Set(rows.map(n => n.id));
         let dir = '';
