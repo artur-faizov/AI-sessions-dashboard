@@ -20,6 +20,11 @@ var sounds embed.FS
 //go:embed icons/*.svg
 var icons embed.FS
 
+// the page's stylesheets and scripts, linked from index.html in load order
+//
+//go:embed css/*.css js/*.js
+var assets embed.FS
+
 // IndexHTML returns the raw embedded dashboard HTML.
 func IndexHTML() string { return indexHTML }
 
@@ -38,5 +43,12 @@ func Sound(name string) ([]byte, bool) {
 // Icon returns the embedded provider icon icons/<name>, false when unknown.
 func Icon(name string) ([]byte, bool) {
 	b, err := icons.ReadFile("icons/" + name)
+	return b, err == nil
+}
+
+// Asset returns the embedded page asset at path (css/<name>.css, js/<name>.js),
+// false when unknown.
+func Asset(path string) ([]byte, bool) {
+	b, err := assets.ReadFile(path)
 	return b, err == nil
 }

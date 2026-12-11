@@ -1,101 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { boot, settle, sess, storage } from './page.mjs';
 
-// The whole UI is one inline script inside index.html. This harness runs the
-// exact shipped script in a sandbox with a minimal DOM/fetch stub, so these
+// The UI is a set of classic scripts listed in index.html; page.mjs boots the
+// exact shipped scripts in a sandbox with a minimal DOM/fetch stub, so these
 // tests exercise the real refresh flow (load/pick) end to end.
-const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-// the main inline script follows i18n.js (an earlier one syncs settings)
-const script = /<script src="\/i18n\.js"><\/script>\s*<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
-assert.ok(script, 'inline script not found in index.html');
 
-class El {
-    constructor(name) {
-        this.name = name;
-        this._html = '';
-        this.writes = 0;
-        this.textContent = '';
-        this.title = '';
-        this.hidden = false;
-        this.value = '';
-        this.lang = '';
-        this.style = {setProperty() {}};
-        this.dataset = {};
-        this.classList = {add() {}, remove() {}, toggle() {}};
-    }
-    get innerHTML() { return this._html; }
-    set innerHTML(v) { this._html = String(v); this.writes++; }
-    addEventListener() {}
-    scrollIntoView() {}
-    querySelector() { return null; }
-    querySelectorAll() { return []; }
-    getBoundingClientRect() { return {right: 0, width: 0}; }
-}
-
-function boot(routes = {}) {
-    const els = new Map();
-    const el = sel => {
-        if (!els.has(sel)) els.set(sel, new El(sel));
-        return els.get(sel);
-    };
-    const document = {
-        documentElement: new El('html'),
-        title: '',
-        body: new El('body'),
-        querySelector: sel => sel === '#tree .rninput' ? null : el(sel),
-        querySelectorAll: () => [],
-        addEventListener() {},
-        createElement: name => {
-            const e = new El(name);
-            e.on = {};
-            e.addEventListener = (t, fn) => { e.on[t] = fn; };
-            e.focus = () => {};
-            e.remove = () => {};
-            return e;
-        },
-    };
-    const rmap = new Map(Object.entries(routes));
-    const fetchLog = [];
-    const fetch = async u => {
-        u = u.replace(/\?.*$/, ''); // /api/tree?beats=…
-        fetchLog.push(u);
-        const body = rmap.get(u);
-        return body ? {ok: true, json: async () => body} : {ok: false, status: 404};
-    };
-    const I18N = {
-        tr: k => k,
-        LANGS: [],
-        curLang: () => 'en',
-        setLang() {},
-        locale: () => 'en-US',
-    };
-    const ctx = {
-        document, fetch, I18N, fetchLog, els,
-        routes: rmap,
-        window: {addEventListener() {}},
-        CSS: {escape: s => s},
-        setInterval: () => 0,
-        setTimeout,
-        clearTimeout,
-        console,
-    };
-    vm.runInNewContext(script[1], ctx);
-    return ctx;
-}
-
-const settle = async () => {
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
-};
-
-const sess = (o = {}) => ({
-    id: 's1', parent: null, title: 'fix session', agent: 'build', model: null, dir: '/p',
-    maxctx: 900, in: 10, out: 20, reason: 5, cr: 7, cw: 8,
-    created: Date.now() - 60000, updated: Date.now(), dur: 100000,
-    active: false, beats: [], children: [], subtree: {in: 10, out: 20, reason: 5, cr: 7, cw: 8}, ...o,
-});
 const call = (o = {}) => ({mid: 'm', time: 1700000000000, in: 1, cr: 0, cw: 0, out: 0, reason: 0, ctx: 111, ...o});
 
 test('refresh re-fetches AI calls of the selected session', async () => {
@@ -219,22 +130,6 @@ test('tree hearts: active sessions get an ECG even when old; stale inactive sess
     assert.ok(!/class="ecg (xl|lg)"/.test(tree), 'no size variants');
 });
 
-test('recent-only filter keeps active sessions and their parent chain', async () => {
-    const ctx = boot({
-        '/api/tree': [
-            sess({id: 'p', updated: Date.now() - 24 * 60 * 60 * 1000,
-                children: [sess({id: 'k', active: true, updated: Date.now()})]}),
-            sess({id: 'alone', updated: Date.now() - 24 * 60 * 60 * 1000}),
-        ],
-    });
-    await settle();
-    vm.runInNewContext('REC.only = true; render();', ctx);
-    const tree = ctx.els.get('#tree').innerHTML;
-    assert.ok(tree.includes('data-id="k"'), 'active child stays visible');
-    assert.ok(tree.includes('data-id="p"'), 'parent of an active child stays visible');
-    assert.ok(!tree.includes('data-id="alone"'), 'inactive standalone session is dropped');
-});
-
 test('agent badge column is gone for every agent', async () => {
     const ctx = boot({
         '/api/tree': [
@@ -278,7 +173,7 @@ test('active sessions render an ECG sparkline across the heart', async () => {
     await settle();
     const tree = ctx.els.get('#tree').innerHTML;
     assert.ok(/<svg class="ttlbg"/.test(tree), 'active session renders a background ECG svg');
-    assert.ok(/<polyline points="[^"]+"/.test(tree), 'sparkline polyline with points rendered');
+    assert.ok(/<path class="trace" d="M[^"]+"/.test(tree), 'sparkline trace path rendered');
 });
 
 test('refresh tolerates the selected session vanishing from the tree', async () => {
@@ -365,6 +260,38 @@ test('a stopped server is reported, and the report clears when it answers again'
     assert.equal(badge.hidden, true, 'badge goes away once the server answers');
 });
 
+test('a slow poll is not stacked by the refresh timer', async () => {
+    let release;
+    const ctx = boot({'/api/tree': [sess()]});
+    await settle();
+    ctx.routes.set('/api/tree', () => new Promise(r => { release = () => r([sess()]); }));
+    const polls = () => ctx.fetchLog.filter(u => u === '/api/tree').length;
+    const before = polls();
+    const p = ctx.load();
+    for (let i = 0; i < 5; i++) ctx.refreshTick();
+    assert.equal(polls(), before + 1, 'ticks wait for the poll in flight');
+    release();
+    await p;
+});
+
+test('the theme button switches light and dark, the OS theme until then', () => {
+    const store = {};
+    const ctx = boot({}, {
+        localStorage: {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }},
+    });
+    const b = ctx.els.get('#themebtn'), html = ctx.document.documentElement;
+    html.dataset.theme = 'dark'; // the OS theme, applied by <head>
+    ctx.themeBtnSync();
+    assert.equal(b.dataset.theme, 'dark');
+    assert.equal(b.title, 'theme.to.light');
+    ctx.themeToggle();
+    assert.equal(store.theme, 'light');
+    assert.equal(html.dataset.theme, 'light');
+    assert.equal(b.title, 'theme.to.dark');
+    ctx.themeToggle();
+    assert.equal(store.theme, 'dark', 'no third (auto) state');
+});
+
 test('a late calls response for an older request does not overwrite a newer one', async () => {
     let release;
     const ctx = boot({'/api/tree': [sess()]});
@@ -400,4 +327,185 @@ test('cancelling a rename re-renders the tree it emptied', async () => {
     assert.equal(ttl.textContent, '', 'the title is swapped for the input');
     inp.on.keydown({key: 'Escape', stopPropagation() {}});
     assert.ok(tree.writes > writes, 'Escape must rewrite the tree, or the row stays without its title');
+});
+
+const turn = (o = {}) => ({k: 1, first: 0, last: 0, first_mid: 'm1', last_mid: 'm1', n: 1, hu: 'text',
+    start: 1700000000000, dur: 1000, ctx_in: 50, ctx: 111, you: 'fix it', ai: 'fixed', ...o});
+
+test('simple mode renders exchanges from /api/turns, without per-exchange trigger fetches', async () => {
+    const ctx = boot({
+        '/api/tree': [sess()],
+        '/api/prompt/s1': {texts: []},
+        '/api/calls/s1': {calls: [call({mid: 'm1', hu: 'text'}), call({mid: 'm2'}), call({mid: 'm3', hu: 'text'})]},
+        '/api/turns/s1': {turns: [
+            turn({first: 0, last: 1, last_mid: 'm2', n: 2, ctx_in: 1200, ctx: 105000, you: 'first ask', ai: 'first reply'}),
+            turn({k: 2, first: 2, last: 2, first_mid: 'm3', last_mid: 'm3', ctx: 150000, you: 'second ask', ai: ''}),
+        ]},
+    }, {localStorage: storage({simple: '1'})});
+    await settle();
+    ctx.fetchLog.length = 0;
+    await ctx.pick('s1');
+    await settle();
+    const h = ctx.els.get('#calls').innerHTML;
+    assert.ok(h.includes('first ask') && h.includes('first reply') && h.includes('second ask'), 'texts come from /api/turns');
+    assert.ok(h.includes('class="warn"') && h.includes('class="crit"'), 'exchange rows get the context highlight');
+    // № | you | context in | duration | AI | context out
+    const heads = [...h.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
+    assert.deepEqual(heads, ['calls.th.num', 'turn.th.you', 'turn.th.ctxin', 'calls.th.dur', 'turn.th.ai', 'turn.th.ctxout']);
+    assert.ok(h.includes('colspan="6"'), 'the gap row spans every column');
+    const row = h.slice(h.indexOf('first ask'), h.indexOf('second ask'));
+    const at = s => row.indexOf(s);
+    assert.ok(at('first ask') < at('1.2k') && at('1.2k') < at('first reply') && at('first reply') < at('105.0k'),
+        'start context after your text, end context after the AI text');
+    assert.ok(!h.includes('hlsq hum') && !h.includes('hlsq start'), 'the legend lists only highlights the table has');
+    assert.deepEqual(ctx.fetchLog.filter(u => u.startsWith('/api/turns')), ['/api/turns/s1'], 'turns fetched once per load');
+    assert.ok(!ctx.fetchLog.some(u => u.startsWith('/api/trigger')), 'no trigger fetch while rendering');
+
+    // a refresh re-renders from the cached turns, it never fetches from the render
+    ctx.fetchLog.length = 0;
+    ctx.refreshCalls();
+    await settle();
+    assert.equal(ctx.fetchLog.length, 0);
+});
+
+test("simple mode never shows another session's exchanges", async () => {
+    const ctx = boot({
+        '/api/tree': [sess(), sess({id: 's2', title: 'other'})],
+        '/api/prompt/s1': {texts: []},
+        '/api/prompt/s2': {texts: []},
+        '/api/calls/s1': {calls: [call({mid: 'm1', hu: 'text'})]},
+        '/api/calls/s2': {calls: [call({mid: 'x1', hu: 'text'})]},
+        '/api/turns/s1': {turns: [turn({you: 'session one text'})]},
+    }, {localStorage: storage({simple: '1'})});
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    assert.ok(ctx.els.get('#calls').innerHTML.includes('session one text'));
+
+    // s2's turns fail to load: its calls arrive, s1's exchanges must not be drawn
+    await ctx.pick('s2');
+    await settle();
+    const h = ctx.els.get('#calls').innerHTML;
+    assert.ok(!h.includes('session one text'), 'stale exchanges of the previous session');
+    assert.ok(h.includes('load.fail'), 'the failure is shown');
+});
+
+test('a slow /api/turns is not requested again while it is in flight', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const ctx = boot({
+        '/api/tree': [sess()],
+        '/api/prompt/s1': {texts: []},
+        '/api/calls/s1': {calls: [call({mid: 'm1', hu: 'text'})]},
+        '/api/turns/s1': () => gate.then(() => ({turns: [turn({you: 'slow text'})]})),
+    }, {localStorage: storage({simple: '1'})});
+    await settle();
+    const picked = ctx.pick('s1');
+    await settle();
+    // two refresh ticks while the first request is still running
+    const r1 = ctx.refreshDetail();
+    const r2 = ctx.refreshDetail();
+    await settle();
+    assert.deepEqual(ctx.fetchLog.filter(u => u.startsWith('/api/turns')), ['/api/turns/s1'], 'one request in flight per session');
+    assert.equal(ctx.fetchLog.filter(u => u === '/api/calls/s1').length >= 3, true, 'the calls are still refreshed');
+    assert.ok(!ctx.els.get('#calls').innerHTML.includes('slow text'));
+    release();
+    await Promise.all([picked, r1, r2]);
+    await settle();
+    assert.ok(ctx.els.get('#calls').innerHTML.includes('slow text'), 'the shared response is drawn');
+
+    // once it is done, the next tick asks again
+    await ctx.refreshDetail();
+    assert.equal(ctx.fetchLog.filter(u => u.startsWith('/api/turns')).length, 2);
+});
+
+// Live work: the server ends a running span (run) at "now" on every poll and
+// the chart grows it; the calls table must show it too, growing, however
+// short it still is (SEG_MIN hides only finished spans).
+test('live spans get table rows that grow on refresh, despite SEG_MIN', async () => {
+    const t0 = 1700000000000;
+    const calls = [call({mid: 'm1', hu: 'text', time: t0 + 9000, end: t0 + 9000, dur: 9000}),
+        call({mid: 'm2', time: t0 + 13000, end: t0 + 13000, dur: 2000})];
+    const segs = runEnd => [
+        {kind: 'tool', name: 'Read', start: t0 + 9000, end: t0 + 10000, mid: 'm1'},
+        {kind: 'tool', name: 'Bash', start: t0 + 13500, end: runEnd, mid: 'm2', run: true},
+        {kind: 'ai', name: 'API request', start: t0 + 13200, end: runEnd, run: true},
+        {kind: 'sub', name: 'helper', start: t0 + 13300, end: t0 + 14000, mid: 'm2', sub: 'c1', run: true},
+        {kind: 'sub', name: 'done', start: t0 + 13300, end: t0 + 14000, mid: 'm2', sub: 'c2'},
+        {kind: 'sub', name: 'codex', start: t0 + 100, end: t0 + 200},
+    ];
+    const tree = [sess({active: true, children: [sess({id: 'c1', parent: 's1', active: true}), sess({id: 'c2', parent: 's1', active: true})]})];
+    const ctx = boot({'/api/tree': tree, '/api/prompt/s1': {texts: []}, '/api/calls/s1': {calls, segs: segs(t0 + 15500)}});
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    const d = ms => vm.runInContext(`dur(${ms})`, ctx);
+    const rowOf = (h, go) => (h.match(new RegExp(`<tr[^>]*data-go="${go}"[\\s\\S]*?</tr>`)) || [''])[0];
+    let h = ctx.els.get('#calls').innerHTML;
+    assert.ok(!rowOf(h, 's:0'), 'a finished 1 s tool stays hidden by SEG_MIN');
+    assert.ok(rowOf(h, 'c:m2'), 'the 2 s call stays: it carries a live sub-row');
+    let run = rowOf(h, 's:1');
+    assert.ok(run.includes('calls.seg.run') && run.includes('dvbar run') && run.includes(d(2000)), 'the running 2 s tool shows, marked running');
+    const ai = rowOf(h, 's:2');
+    assert.ok(ai.includes('calls.seg.run') && ai.includes('#ai-bot') && ai.includes(d(2300)), 'the request not written yet shows');
+    assert.ok(h.indexOf('data-go="s:2"') > h.indexOf('data-go="s:1"'), 'the unlisted request comes after the last call');
+    assert.ok(rowOf(h, 's:3').includes('calls.seg.run'), 'the wait for a subagent the server marks running is live');
+    assert.ok(!rowOf(h, 's:4'), 'a finished subagent follows SEG_MIN, even while its session is still active');
+    assert.ok(!rowOf(h, 's:5'), 'a span of no call that is not live stays on the chart only');
+    assert.ok(h.includes(`data-go="1" onclick="chartGo('s:2')"`), 'the chart box of the request points to its row');
+    const w = r => +r.match(/dvbar run[^>]*><span class="\w+" style="width:([\d.]+)%/)[1];
+    const w1 = w(run);
+
+    ctx.routes.set('/api/calls/s1', {calls, segs: segs(t0 + 30000)});
+    await ctx.refreshDetail();
+    h = ctx.els.get('#calls').innerHTML;
+    run = rowOf(h, 's:1');
+    assert.ok(run.includes(d(16500)), 'the running tool grows with the server\'s now');
+    assert.ok(rowOf(h, 's:2').includes(d(16800)), 'so does the request');
+    assert.ok(w(run) > w1, 'its bar grows too');
+});
+
+test('simple mode: the last exchange grows while its work still runs', async () => {
+    const t0 = 1700000000000;
+    const ctx = boot({
+        '/api/tree': [sess({active: true})],
+        '/api/prompt/s1': {texts: []},
+        '/api/calls/s1': {calls: [call({mid: 'm1', hu: 'text', time: t0 + 4000, end: t0 + 4000, dur: 4000})],
+            segs: [{kind: 'tool', name: 'Bash', start: t0 + 4100, end: t0 + 20000, mid: 'm1', run: true}]},
+        '/api/turns/s1': {turns: [turn({start: t0, dur: 4000, you: 'go'})]},
+    }, {localStorage: storage({simple: '1'})});
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    const h = ctx.els.get('#calls').innerHTML;
+    assert.ok(h.includes('dvbar run') && h.includes(vm.runInContext('dur(20000)', ctx)), 'the exchange runs from its start to now');
+    assert.ok(!h.includes(vm.runInContext('dur(4000)', ctx) + '</td>'), 'not only to its last call');
+});
+
+// Simple mode: a wait on the human (AskUserQuestion, kind human) is not the
+// AI's work, and once a newer human-triggered call is listed a new exchange
+// began, so neither stretches the last exchange.
+test('simple mode: the last exchange does not grow on a human wait or past a new prompt', async () => {
+    const t0 = 1700000000000;
+    const c1 = call({mid: 'm1', hu: 'text', time: t0 + 4000, end: t0 + 4000, dur: 4000});
+    const ask = {kind: 'human', name: 'AskUserQuestion', start: t0 + 4100, end: t0 + 20000, mid: 'm1', run: true};
+    const ctx = boot({
+        '/api/tree': [sess({active: true})],
+        '/api/prompt/s1': {texts: []},
+        '/api/calls/s1': {calls: [c1], segs: [ask]},
+        '/api/turns/s1': {turns: [turn({start: t0, dur: 4000, you: 'go'})]},
+    }, {localStorage: storage({simple: '1'})});
+    await settle();
+    await ctx.pick('s1');
+    await settle();
+    const d = ms => vm.runInContext(`dur(${ms})`, ctx);
+    let h = ctx.els.get('#calls').innerHTML;
+    assert.ok(!h.includes('dvbar run') && h.includes(d(4000)), 'a question to the human does not stretch it');
+
+    // the next prompt's call is listed, its turn not fetched yet
+    const c2 = call({mid: 'm2', hu: 'text', time: t0 + 30000, end: t0 + 30000, dur: 2000});
+    ctx.routes.set('/api/calls/s1', {calls: [c1, c2], segs: [{kind: 'tool', name: 'Bash', start: t0 + 30100, end: t0 + 40000, mid: 'm2', run: true}]});
+    await ctx.refreshDetail();
+    h = ctx.els.get('#calls').innerHTML;
+    assert.ok(!h.includes('dvbar run') && h.includes(d(4000)), 'the work of a newer exchange does not stretch the previous one');
 });

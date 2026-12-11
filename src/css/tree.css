@@ -1,0 +1,307 @@
+        /* contents: filter chips, favourites box, hot/selected/attention row states, call-row states, main panes and splitter, tree list and node rows */
+        #grp-filter .fchip, #grp-filter .projdd > button, #grp-filter .fbtn {
+            box-sizing: border-box;
+            height: 28px;
+            padding-left: 8px;
+            padding-right: 8px;
+            display: inline-flex;
+            align-items: center
+        }
+
+        .fchip {
+            padding: 0 7px;
+            border: 1px solid transparent;
+            border-radius: 6px
+        }
+
+        .fchip.on, .projdd > button.on {
+            background: rgba(122, 162, 247, .22);
+            border-color: var(--acc);
+            color: var(--fg)
+        }
+
+        .favbox {
+            cursor: pointer;
+            user-select: none
+        }
+
+        .favbox .fstar {
+            color: var(--dim);
+            font-size: 15px;
+            line-height: 1
+        }
+
+        .favbox:hover .fstar, .favbox.on .fstar {
+            color: var(--star)
+        }
+
+        .node.warn {
+            background: rgba(230, 200, 80, .16)
+        }
+
+        .node.warn:hover {
+            background: rgba(230, 200, 80, .28)
+        }
+
+        .node.crit {
+            background: rgba(247, 118, 142, .16)
+        }
+
+        .node.crit:hover {
+            background: rgba(247, 118, 142, .28)
+        }
+
+        .node.sel {
+            box-shadow: inset 0 0 0 2px var(--acc)
+        }
+
+        .node.sel:not(.warn):not(.crit) {
+            background: rgba(122, 162, 247, .12)
+        }
+
+        /* a session that needs the human: highlighted until clicked */
+        .node.attn {
+            --attn: 158, 206, 106;
+            isolation: isolate
+        }
+
+        .node.attn-ask {
+            --attn: 224, 175, 104
+        }
+
+        .node.attn-perm {
+            --attn: 247, 118, 142
+        }
+
+        .node.attn-done {
+            --attn: 255, 230, 0
+        }
+
+        /* the tint + left bar live on a ::before overlay */
+        .node.attn::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            border-radius: inherit;
+            background: rgba(var(--attn), .34);
+            box-shadow: inset 3px 0 0 rgb(var(--attn));
+        }
+
+        table.calls tbody tr.warn {
+            background: rgba(230, 200, 80, .16)
+        }
+
+        table.calls tbody tr.warn:hover {
+            background: rgba(230, 200, 80, .28)
+        }
+
+        table.calls tbody tr.crit {
+            background: rgba(247, 118, 142, .16)
+        }
+
+        table.calls tbody tr.crit:hover {
+            background: rgba(247, 118, 142, .28)
+        }
+
+        table.calls tbody tr.hum td {
+            background: rgba(124, 200, 100, .32);
+            box-shadow: inset 0 1px 0 rgba(124, 200, 100, .55), inset 0 -1px 0 rgba(124, 200, 100, .55)
+        }
+
+        table.calls tbody tr.hum:hover td {
+            background: rgba(124, 200, 100, .45)
+        }
+
+        table.calls tbody tr.hum td:first-child {
+            border-radius: 8px 0 0 8px;
+            box-shadow: inset 1px 0 0 rgba(124, 200, 100, .55), inset 0 1px 0 rgba(124, 200, 100, .55), inset 0 -1px 0 rgba(124, 200, 100, .55)
+        }
+
+        table.calls tbody tr.hum td:last-child {
+            border-radius: 0 8px 8px 0;
+            box-shadow: inset -1px 0 0 rgba(124, 200, 100, .55), inset 0 1px 0 rgba(124, 200, 100, .55), inset 0 -1px 0 rgba(124, 200, 100, .55)
+        }
+
+        table.calls tbody tr.ask td {
+            background: rgba(187, 154, 247, .30);
+            box-shadow: inset 0 1px 0 rgba(187, 154, 247, .6), inset 0 -1px 0 rgba(187, 154, 247, .6)
+        }
+
+        table.calls tbody tr.ask:hover td {
+            background: rgba(187, 154, 247, .44)
+        }
+
+        table.calls tbody tr.ask td:first-child {
+            border-radius: 8px 0 0 8px;
+            box-shadow: inset 1px 0 0 rgba(187, 154, 247, .6), inset 0 1px 0 rgba(187, 154, 247, .6), inset 0 -1px 0 rgba(187, 154, 247, .6)
+        }
+
+        table.calls tbody tr.ask td:last-child {
+            border-radius: 0 8px 8px 0;
+            box-shadow: inset -1px 0 0 rgba(187, 154, 247, .6), inset 0 1px 0 rgba(187, 154, 247, .6), inset 0 -1px 0 rgba(187, 154, 247, .6)
+        }
+
+        .human-ic {
+            margin-right: 4px;
+            vertical-align: -2px
+        }
+
+        main {
+            display: flex;
+            flex: 1;
+            min-height: 0
+        }
+
+        #tree {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: 0 18px 12px
+        }
+
+        #splitter {
+            flex: 0 0 5px;
+            cursor: col-resize;
+            background: var(--line);
+            transition: background .15s
+        }
+
+        #splitter:hover, #splitter.active {
+            background: var(--acc)
+        }
+
+        #detail {
+            width: var(--detailw, 44%);
+            min-width: var(--detailmin, 300px);
+            border-left: 1px solid var(--line);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden
+        }
+
+        /* same layout as the left pane: fixed title row on top, scroller below
+           with the table header sticky at top:0 */
+        #dscroll {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: 0 20px 12px
+        }
+
+        #detail > .empty {
+            padding: 16px 20px
+        }
+
+        ul, li {
+            list-style: none;
+            margin: 0;
+            padding: 0
+        }
+
+        li li > .node {
+            padding-left: 56px
+        }
+
+        li li li > .node {
+            padding-left: 112px
+        }
+
+        li li li li > .node {
+            padding-left: 168px
+        }
+
+        .node {
+            position: relative;
+            display: flex;
+            gap: 10px;
+            align-items: baseline;
+            padding: 4px 6px;
+            border-radius: 6px;
+            cursor: pointer;
+            flex-wrap: wrap;
+            margin-bottom: 1px
+        }
+
+        .node:hover {
+            background: var(--ctl)
+        }
+
+        .chkcol {
+            width: 16px;
+            flex: none;
+            text-align: center
+        }
+
+        .tgl {
+            width: 12px;
+            height: 12px;
+            flex: none;
+            align-self: center;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            line-height: 1;
+            border-radius: 3px;
+            color: var(--dim);
+            user-select: none
+        }
+
+        .tgl.on {
+            border: 1px solid var(--edge);
+            cursor: pointer
+        }
+
+        .tgl.on:hover {
+            color: var(--fg);
+            border-color: var(--dim)
+        }
+
+        .node .star {
+            width: 16px;
+            flex: none;
+            text-align: center;
+            cursor: pointer;
+            user-select: none;
+            line-height: 1;
+            color: var(--dim)
+        }
+
+        .node .star:hover {
+            color: var(--star)
+        }
+
+        .node .star.on {
+            color: var(--star)
+        }
+
+        .hcol {
+            width: 68px;
+            text-align: center;
+            flex: none
+        }
+
+        .ttlbg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            opacity: .35;
+            overflow: hidden
+        }
+
+        .ttlbg path {
+            fill: none;
+            stroke: #e5484d;
+            stroke-width: 2;
+            stroke-linejoin: round;
+            vector-effect: non-scaling-stroke
+        }
+
+        .ttlbg path.rise {
+            stroke-width: 3.5;
+            stroke-linecap: round
+        }

@@ -93,7 +93,7 @@ windows-installer:
 test:
 	$(GO) test ./...
 	docker run --rm -v $(CURDIR):/app -w /app $(NODE_IMAGE) \
-		node --test test/filter.test.mjs test/i18n.test.mjs test/refresh.test.mjs test/dbfield.test.mjs test/provider.test.mjs test/alerts.test.mjs test/cmd.test.mjs test/herdr-scan.test.mjs
+		node --test test/filter.test.mjs test/i18n.test.mjs test/refresh.test.mjs test/span.test.mjs test/dbfield.test.mjs test/provider.test.mjs test/alerts.test.mjs test/cmd.test.mjs test/herdr-scan.test.mjs
 
 dev:
 	$(GO) run ./cmd/dashboard -dev

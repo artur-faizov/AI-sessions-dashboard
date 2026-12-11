@@ -178,7 +178,7 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 			n.State = provider.StateBusy
 		}
 		if s.first > 0 && s.last > s.first {
-			n.Dur = provider.ActiveDur(s.last-s.first, s.calls)
+			n.Dur = s.last - s.first // FillActiveAll subtracts the human waits
 		}
 		n.StartCtx = provider.StartCtx(s.calls) // s.calls is time-sorted, as SessionCalls returns it
 		for _, c := range s.calls {
@@ -190,7 +190,7 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 			n.MaxCtx = max(n.MaxCtx, c.Ctx)
 			provider.ByModelAdd(n.ByModel, c.Model, &provider.SubtreeSums{In: c.In, Out: c.Out, Cr: c.Cr, Cw: c.Cw, Reason: c.Reason})
 			if c.Time > 0 && provider.WantBeats(n, beatsFrom) {
-				n.Beats = append(n.Beats, provider.Beat{c.Time, c.Time})
+				n.Beats = append(n.Beats, provider.Beat{provider.CallStart(c), c.Time})
 			}
 		}
 		nodes[id] = n
@@ -213,6 +213,10 @@ func (p *Provider) BuildTreeBeats(nowMS, beatsFrom int64) ([]*provider.SessionNo
 			propagateDir(c, n.Dir)
 		}
 	}
+	provider.FillActiveAll(roots, func(n *provider.SessionNode) provider.ActivityInput {
+		s := sessions[n.ID]
+		return provider.ActivityInput{Calls: s.calls, Pending: s.pendingHuman()}
+	})
 	for _, n := range roots {
 		propagateDir(n, "")
 		provider.FillSubtree(n, provider.SortNodes)

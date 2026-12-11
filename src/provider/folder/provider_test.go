@@ -153,3 +153,57 @@ func TestStartCtxFromExportedCalls(t *testing.T) {
 		}
 	}
 }
+
+// A Claude export written before tool-result calls became "assistant" stored
+// them as "user"; reading it relabels them, leaving human inputs alone.
+func TestOldClaudeToolTriggersRelabeled(t *testing.T) {
+	dir := t.TempDir()
+	tool := map[string]any{"kind": "tool", "tool": "Bash", "input": "ls", "output": "x"}
+	text := map[string]any{"kind": "text", "text": "go"}
+	ask := map[string]any{"kind": "tool", "tool": "AskUserQuestion", "output": "yes"}
+	f := &File{Version: Version, Source: "claude", Tree: tree(), Sessions: map[string]*SessionData{
+		"root": {Calls: []provider.CallRec{{Mid: "a"}, {Mid: "b"}, {Mid: "c", Hu: provider.TrigQuestion}, {Mid: "d", Hu: provider.TrigImage}, {Mid: "f"}}},
+		"kid":  {Calls: []provider.CallRec{{Mid: "e"}}},
+	}, Triggers: map[string]*provider.TriggerResp{
+		"a": {Case: "user", Parts: []any{text}},       // typed text
+		"b": {Case: "user", Parts: []any{tool, tool}}, // tool output only
+		"c": {Case: "user", Parts: []any{tool}},       // AskUserQuestion answer
+		"d": {Case: "user", Parts: []any{tool}},       // tool output plus an image
+		"e": {Case: "user", Parts: []any{tool}},       // subagent tool output
+		"f": {Case: "user", Parts: []any{ask}},        // answer stored without hu (meta line after it)
+	}}
+	if _, err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	p := New()
+	if err := p.SetDataPath(dir); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "user", "b": "assistant", "c": "user", "d": "user", "e": "assistant", "f": "user"}
+	for mid, c := range want {
+		res, err := p.CallTrigger(mid)
+		if err != nil || res == nil || res.Case != c {
+			t.Fatalf("%s: case %v, want %s (%v)", mid, res, c, err)
+		}
+	}
+}
+
+// Other sources keep their stored cases.
+func TestToolTriggersKeptForOtherSources(t *testing.T) {
+	dir := t.TempDir()
+	f := &File{Version: Version, Source: "opencode", Tree: tree(), Sessions: map[string]*SessionData{
+		"root": {Calls: []provider.CallRec{{Mid: "a"}}},
+	}, Triggers: map[string]*provider.TriggerResp{
+		"a": {Case: "user", Parts: []any{map[string]any{"kind": "tool", "tool": "Bash"}}},
+	}}
+	if _, err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	p := New()
+	if err := p.SetDataPath(dir); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := p.CallTrigger("a"); res == nil || res.Case != "user" {
+		t.Fatalf("case %v", res)
+	}
+}

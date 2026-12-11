@@ -7,6 +7,8 @@ package provider
 // StartCtx is the ctx of the session's own first AI call, the same value as
 // calls[0].ctx of /api/calls/<id> (system prompt, tools, instructions… before
 // the user's work); never summed into Subtree, 0 when unknown.
+// Dur is the active duration: the wall time minus Wait, the time the session
+// waited for the human while none of its subagents was busy (see FillActive).
 type SessionNode struct {
 	ID       string                  `json:"id"`
 	Parent   any                     `json:"parent"`
@@ -25,6 +27,7 @@ type SessionNode struct {
 	Updated  int64                   `json:"updated"`
 	Active   bool                    `json:"active"`
 	Dur      int64                   `json:"dur"`
+	Wait     int64                   `json:"wait,omitempty"`
 	Beats    []Beat                  `json:"beats"`
 	State    string                  `json:"state,omitempty"`
 	Children []*SessionNode          `json:"children"`
@@ -79,8 +82,11 @@ const (
 
 // CallRec is one AI call in the /api/calls payload. Ask marks a call whose
 // response asks the human a question (question tool). Dur is how long the call
-// took to execute in ms, 0 when unknown. End is when it finished, set only
-// when Time is not already the finish time (opencode records the start).
+// took to execute in ms, from when its request went out (the input that fed
+// it: the human's message, the last tool result) to when it finished; 0 when
+// unknown. End is when it finished, set only when Time is not already the
+// finish time (opencode records the start); Claude sets both, Codex and
+// Copilot record the finish in Time and leave End 0. See CallStart/CallEnd.
 type CallRec struct {
 	Mid    string `json:"mid"`
 	Time   int64  `json:"time"`

@@ -22,12 +22,26 @@
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
   <change-notes><![CDATA[<p><b>3.4.11</b></p>
     <ul>
-      <li>Simple mode: a switch in the top-right corner trims both tables to duration, context and price;
-        the AI calls list keeps only the calls you triggered or where the AI asked you</li>
+      <li>Simple mode: a switch in the top-right corner trims the session tree to duration, context and price,
+        and turns the AI calls list into one row per exchange: your message, the AI's reply, duration and context</li>
       <li>Light and dark themes, switched by the sun/moon button; the OS theme is the default</li>
       <li>Session tree: each bar now sits right before its own number</li>
+      <li>Claude Code: a slash command without arguments (/commit, /review, ...) counts as your message,
+        so it starts a new exchange and gets the human icon</li>
       <li>Auto-refresh every 2 s; the refresh control and the alert toggles moved out of the header
         (alerts are in the settings menu), Export moved to the sessions title bar</li>
+      <li>Simple mode: each exchange shows its start and end context; Export is hidden</li>
+      <li>The period bar moved to its own full-width row under the header (it still filters only the
+        session tree, not the AI calls list)</li>
+      <li>Period picker redesigned: one range button with presets (last 15 minutes to 7 days, today,
+        yesterday, this week, last week), default the last 24 hours; "recent" is folded into it</li>
+      <li>The period strip is a bright timeline whose zoom follows the selected period (2 hours to 4 weeks),
+        with an hour or day axis to match; the selected period stands out and everything outside it is dimmed. The session filters moved into the sessions title bar</li>
+      <li>Claude Code: a call fed by tool results or by a harness message (task notification, peer agent, compact summary) now shows as continuing the AI's work, not as your input</li>
+      <li>The session EKG draws only the calls, without a flat baseline</li>
+      <li>The gear turns amber while the browser blocks the alert sound (until the first click)</li>
+      <li>Session duration no longer counts time as waiting for you while its subagents are working;
+        the tooltip shows active, total and waiting time</li>
     </ul>
     <p><b>3.4.10</b></p>
     <ul>

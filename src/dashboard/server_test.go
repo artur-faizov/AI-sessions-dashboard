@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	webui "github.com/artur-faizov/token-monitor/src"
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
@@ -290,6 +292,69 @@ func TestProviderIconsServed(t *testing.T) {
 	}
 }
 
+func TestPageAssetsServed(t *testing.T) {
+	srv := apiServer(t)
+	page := getPage(t, srv.URL)
+	refs := regexp.MustCompile(`(?:href|src)="(/(?:css|js)/[^"?]+)\?v=([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(refs) < 10 {
+		t.Fatalf("only %d css/js tags in the page", len(refs))
+	}
+	for _, m := range refs {
+		if m[2] != Version {
+			t.Fatalf("%s: cache-buster %q, want %q", m[1], m[2], Version)
+		}
+		want := "application/javascript; charset=utf-8"
+		if strings.HasSuffix(m[1], ".css") {
+			want = "text/css; charset=utf-8"
+		}
+		r, body := httpGetRaw(t, srv.URL+m[1]+"?v="+m[2])
+		if r.StatusCode != 200 || r.Header.Get("Content-Type") != want || r.Header.Get("Cache-Control") != "no-store" || len(body) == 0 {
+			t.Fatalf("%s: status %d type %q cache %q", m[1], r.StatusCode, r.Header.Get("Content-Type"), r.Header.Get("Cache-Control"))
+		}
+	}
+	for _, p := range []string{"/js/nope.js", "/js/../index.html", "/js/base.css", "/css/base.js", "/js/.js", "/js/", "/css/x/base.css", "/js/..%5Cembed.go.js"} {
+		if r, _ := httpGetRaw(t, srv.URL+p); r.StatusCode != 404 {
+			t.Fatalf("%s: status %d", p, r.StatusCode)
+		}
+	}
+}
+
+// Every embedded stylesheet and script (src/embed.go embeds css/*.css js/*.js)
+// is linked from the shell exactly once, and every link names an embedded file:
+// no orphan file that never loads, no tag pointing at nothing.
+func TestPageAssetsAllLinked(t *testing.T) {
+	var files []string
+	for _, g := range []string{"css/*.css", "js/*.js"} {
+		m, err := filepath.Glob(filepath.Join("..", filepath.FromSlash(g)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range m {
+			files = append(files, filepath.ToSlash(filepath.Join(filepath.Base(filepath.Dir(p)), filepath.Base(p))))
+		}
+	}
+	if len(files) < 10 {
+		t.Fatalf("only %d css/js files found", len(files))
+	}
+	page := loadPage(false)
+	linked := map[string]int{}
+	for _, m := range regexp.MustCompile(`(?:href|src)="/((?:css|js)/[^"?]+)`).FindAllStringSubmatch(page, -1) {
+		linked[m[1]]++
+	}
+	for _, f := range files {
+		if _, ok := webui.Asset(f); !ok {
+			t.Errorf("%s: on disk but not embedded", f)
+		}
+		if linked[f] != 1 {
+			t.Errorf("%s: linked %d times from index.html, want 1", f, linked[f])
+		}
+		delete(linked, f)
+	}
+	for f := range linked {
+		t.Errorf("index.html links %s, which is not an embedded file", f)
+	}
+}
+
 func TestRootPageServesHTMLWithVersion(t *testing.T) {
 	srv := apiServer(t)
 	req, _ := http.NewRequest("GET", srv.URL+"/", nil)
@@ -417,6 +482,12 @@ func TestDevModeServesFromDisk(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "src", "i18n.js"), []byte("dev i18n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "src", "js"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "js", "base.js"), []byte("dev base"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	old, _ := os.Getwd()
 	os.Chdir(dir)
 	t.Cleanup(func() { os.Chdir(old) })
@@ -426,6 +497,13 @@ func TestDevModeServesFromDisk(t *testing.T) {
 	}
 	if got := loadI18n(true); got != "dev i18n" {
 		t.Fatalf("i18n %q", got)
+	}
+	if got, ok := loadAsset(true, "js/base.js"); !ok || string(got) != "dev base" {
+		t.Fatalf("asset %q %v", got, ok)
+	}
+	// not on disk: the embedded copy
+	if got, ok := loadAsset(true, "css/base.css"); !ok || !strings.Contains(string(got), "--bg") {
+		t.Fatalf("embedded fallback %v", ok)
 	}
 }
 

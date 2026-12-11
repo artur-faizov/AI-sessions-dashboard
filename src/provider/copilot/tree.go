@@ -79,8 +79,9 @@ func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNo
 	locked := hasLock(s.dir)
 	root := s.rootNode(nowMS, locked)
 	rootCalls := s.calls("", td)
-	root.Dur = provider.ActiveDur(root.Dur, rootCalls)
 	root.StartCtx = provider.StartCtx(rootCalls)
+	calls := map[*provider.SessionNode][]provider.CallRec{root: rootCalls}
+	agents := map[*provider.SessionNode]string{root: ""}
 	rootTokens := s.nodeTokens("", td)
 	setTokens(root, rootTokens)
 
@@ -88,7 +89,9 @@ func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNo
 	for _, id := range s.order {
 		n := s.subagentNode(s.subagents[id], root.Dir, nowMS, locked)
 		setTokens(n, s.nodeTokens(id, td))
-		n.StartCtx = provider.StartCtx(s.calls(id, td))
+		calls[n] = s.calls(id, td)
+		agents[n] = id
+		n.StartCtx = provider.StartCtx(calls[n])
 		nodes[id] = n
 	}
 	for _, id := range s.order {
@@ -105,6 +108,9 @@ func (s *session) tree(nowMS, beatsFrom int64, td tokenData) *provider.SessionNo
 		}
 	}
 
+	provider.FillActive(root, func(n *provider.SessionNode) provider.ActivityInput {
+		return provider.ActivityInput{Calls: calls[n], Pending: s.streams[agents[n]].pendingHuman()}
+	})
 	provider.FillSubtree(root, sortChildren)
 	if rootTokens.shutdown && len(root.Children) > 0 {
 		// Shutdown totals already include subagent spend: keep the root's own

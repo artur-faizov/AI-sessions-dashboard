@@ -1,0 +1,263 @@
+        /* contents: filter dialog (fmodal) and its inputs, calls section header, sticky table head, narrow-screen media query */
+        #fmodal {
+            position: fixed;
+            inset: 0;
+            z-index: 12;
+            display: flex;
+            align-items: center;
+            justify-content: center
+        }
+
+        #fmodal[hidden] {
+            display: none
+        }
+
+        #fmodal-bg {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, .55)
+        }
+
+        #fmodal-box {
+            position: relative;
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            width: min(430px, 92vw);
+            max-height: 86vh;
+            display: flex;
+            flex-direction: column
+        }
+
+        #fmodal-head {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
+            font-size: 13px;
+            font-weight: 600
+        }
+
+        #fmodal-body {
+            padding: 6px 14px 14px;
+            overflow: auto
+        }
+
+        .xbtn {
+            cursor: pointer;
+            color: var(--dim);
+            border: none;
+            background: none;
+            font-size: 16px;
+            padding: 2px 6px;
+            font-weight: 400
+        }
+
+        .xbtn:hover {
+            color: var(--fg)
+        }
+
+        .fsect {
+            color: var(--dim);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .5px;
+            margin: 12px 0 5px;
+            display: flex;
+            align-items: center
+        }
+
+        .cktogs {
+            margin-left: auto;
+            display: inline-flex;
+            gap: 4px
+        }
+
+        .cktog {
+            background: none;
+            border: 1px solid var(--line);
+            color: var(--dim);
+            border-radius: 4px;
+            padding: 0 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: 11px;
+            text-transform: none;
+            letter-spacing: 0
+        }
+
+        .cktog:hover {
+            color: var(--fg);
+            border-color: var(--acc)
+        }
+
+        .fcount {
+            margin-left: auto;
+            color: var(--dim);
+            font-weight: 400;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums
+        }
+
+        .frow {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 7px 0;
+            font-size: 13px
+        }
+
+        .flbl {
+            width: 112px;
+            flex: none;
+            color: var(--dim)
+        }
+
+        .finputs {
+            display: inline-flex;
+            gap: 6px;
+            align-items: center;
+            flex: 1
+        }
+
+        .finputs input {
+            background: var(--ctl);
+            border: 1px solid var(--line);
+            color: var(--fg);
+            border-radius: 6px;
+            padding: 4px 8px;
+            width: 90px;
+            font: inherit;
+            font-size: 13px
+        }
+
+        .finputs input:focus {
+            outline: none;
+            border-color: var(--acc)
+        }
+
+        .finputs input.h {
+            width: 54px
+        }
+
+        .cklist {
+            max-height: 132px;
+            overflow: auto;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 6px 9px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px
+        }
+
+        .cklist label {
+            display: flex;
+            gap: 7px;
+            align-items: center;
+            font-size: 13px;
+            cursor: pointer
+        }
+
+        .cklist input {
+            accent-color: var(--acc)
+        }
+
+        .freset {
+            margin-top: 12px;
+            background: none;
+            border: 1px solid var(--line);
+            color: var(--dim);
+            border-radius: 6px;
+            padding: 4px 12px;
+            cursor: pointer;
+            font: inherit;
+            font-size: 13px
+        }
+
+        .freset:hover {
+            color: var(--fg)
+        }
+
+        .callshead {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+            padding: 10px 18px 6px;
+            margin: 6px 10px 6px 10px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            white-space: nowrap
+        }
+
+        .callstitle {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--fg);
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .sesname {
+            text-transform: none;
+            letter-spacing: 0;
+            font-size: 13px;
+            color: var(--fg)
+        }
+
+        /* styled like the sessions header (.thead) so the sticky row has a clear edge;
+           whole-pixel height (36px = 2px + 32px + 2px) avoids subpixel jitter while scrolling */
+        table.calls thead th {
+            position: sticky;
+            top: var(--dstick, 0px);
+            z-index: 1;
+            background: var(--pop);
+            border-top: 2px solid var(--edge);
+            border-bottom: 2px solid var(--edge);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, .35);
+            padding: 0 6px;
+            line-height: 32px;
+            height: 36px
+        }
+
+        table.calls thead th:first-child {
+            border-left: 2px solid var(--edge);
+            border-radius: 8px 0 0 8px
+        }
+
+        table.calls thead th:last-child {
+            border-right: 2px solid var(--edge);
+            border-radius: 0 8px 8px 0
+        }
+
+        @media (max-width: 900px) {
+            .cnav.prev {
+                left: 6px
+            }
+
+            .cnav.next {
+                right: 6px
+            }
+
+            main {
+                flex-direction: column
+            }
+
+            #splitter {
+                display: none
+            }
+
+            #detail {
+                width: 100%;
+                min-width: 0;
+                border-left: none;
+                border-top: 1px solid var(--line);
+                height: 45%
+            }
+        }

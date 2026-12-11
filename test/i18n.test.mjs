@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { pageText } from './page.mjs';
 
 // The UI text resources live in src/i18n.js. This harness runs the exact file
 // shipped to the browser inside a sandbox, with a localStorage stub.
@@ -37,7 +38,7 @@ test('setLang switches the dictionary', () => {
 
 test('interpolates {n}-style params', () => {
     const I = load(makeLS());
-    assert.equal(I.tr('refresh.title', { n: 5 }), 'auto-refresh in 5s · click to refresh now');
+    assert.equal(I.tr('turn.work', { n: 5 }), 'the AI worked · 5 calls');
 });
 
 test('english plural arrays pick one/other by n', () => {
@@ -115,11 +116,10 @@ test('exposes the language list with display labels and locales', () => {
     assert.equal(I.locale(), 'ru-RU');
 });
 
-test('every key used by index.html exists in both dictionaries', () => {
+test('every key used by the page exists in both dictionaries', () => {
     const I = load(makeLS());
-    const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
     const used = new Set();
-    for (const m of html.matchAll(/\btr\('([^']+)'/g)) used.add(m[1]);
+    for (const m of pageText.matchAll(/\btr\('([^']+)'/g)) used.add(m[1]);
     assert.ok(used.size > 50, `expected many tr() calls, found ${used.size}`);
     const missing = [...used].filter(k => !(k in I.dicts.en) || !(k in I.dicts.ru));
     assert.deepEqual(missing, []);

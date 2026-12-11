@@ -83,7 +83,9 @@ func (c *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
 
 // SessionSegments returns the session's tool and human-wait spans plus one
 // subagent span per child transcript. Tools still running are included while
-// a Claude Code process runs the session.
+// a Claude Code process runs the session; a subagent span runs (Run, ending
+// now) only while its Agent/Task tool_use has no tool_result yet, so a
+// subagent that finished or was launched in the background does not.
 func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -103,15 +105,27 @@ func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 	}
 	segs := s.file.segments(nowMS)
 	mids := s.file.issuers()
+	var open map[string]bool
+	if nowMS > 0 {
+		open = s.file.openToolUses()
+	}
 	for _, a := range idx.agents {
-		if a.parent == sid && a.file.firstMS > 0 && a.file.lastMS > a.file.firstMS {
+		if a.parent != sid || a.file.firstMS <= 0 {
+			continue
+		}
+		run := a.meta.ToolUseID != "" && open[a.meta.ToolUseID]
+		end := a.file.lastMS
+		if run {
+			end = max(end, nowMS)
+		}
+		if end > a.file.firstMS {
 			name := a.meta.AgentType
 			if name == "" {
 				name = a.meta.Description
 			}
 			segs = append(segs, provider.Seg{
-				Kind: provider.SegSub, Start: a.file.firstMS, End: a.file.lastMS,
-				Mid: mids[a.meta.ToolUseID], Name: name, Sub: a.id,
+				Kind: provider.SegSub, Start: a.file.firstMS, End: end,
+				Mid: mids[a.meta.ToolUseID], Name: name, Sub: a.id, Run: run,
 			})
 		}
 	}

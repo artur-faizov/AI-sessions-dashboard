@@ -1,0 +1,331 @@
+        /* contents: tree-row cells: title, rename, badges, value columns and bars; tree header, project picker, simple-mode button */
+        .node .ttl {
+            position: relative;
+            flex: 1;
+            min-width: 180px;
+            font-weight: 500;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .node .ttl {
+            display: flex;
+            align-items: center
+        }
+
+        .tname {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .rnmark {
+            flex: none;
+            margin-right: 4px;
+            font-size: 11px;
+            font-weight: 400
+        }
+
+        .rnbtn {
+            visibility: hidden;
+            flex: none;
+            padding: 0 6px;
+            color: var(--dim);
+            cursor: pointer;
+            font-weight: 400
+        }
+
+        .node:hover .rnbtn {
+            visibility: visible
+        }
+
+        .rninput {
+            flex: 1;
+            min-width: 0;
+            font: inherit;
+            color: var(--fg);
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 0 4px
+        }
+
+        .rnbtn:hover {
+            color: var(--fg)
+        }
+
+        .node.root > .ttl {
+            font-weight: 700
+        }
+
+        .badge {
+            font-size: 11px;
+            padding: 1px 7px;
+            border-radius: 10px;
+            background: var(--ctl2);
+            color: var(--dim);
+            white-space: nowrap
+        }
+
+        .badge.agent {
+            color: var(--user)
+        }
+
+        .num {
+            font-variant-numeric: tabular-nums;
+            font-size: 12px;
+            color: var(--dim);
+            white-space: nowrap
+        }
+
+        .num b {
+            color: var(--fg)
+        }
+
+        .num b.ctxsize {
+            color: #1a1a1a
+        }
+
+        .vals {
+            display: inline-flex;
+            gap: 8px;
+            flex: none;
+            align-items: baseline
+        }
+
+        .val {
+            display: inline-block;
+            width: 5ch;
+            text-align: right;
+            font-size: 12px;
+            color: var(--dim);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap
+        }
+
+        .val b {
+            color: var(--fg)
+        }
+
+        .v-idx {
+            width: 3.5ch
+        }
+
+        /* the bar sits inside its value cell, right before the number,
+           so it can't be read as the bar of the value on its left */
+        .v-ctx {
+            width: calc(6ch + 28px)
+        }
+
+        .v-tok {
+            width: calc(12ch + 28px)
+        }
+
+        .v-money {
+            width: calc(13ch + 28px)
+        }
+
+        .val > .vbar {
+            margin-right: 6px
+        }
+
+        .own-part {
+            color: var(--dim)
+        }
+
+        .vbar {
+            display: inline-block;
+            width: 20px;
+            height: 5px;
+            border-radius: 3px;
+            background: var(--ctl2);
+            vertical-align: middle;
+            overflow: hidden;
+            flex: none
+        }
+
+        .vbar span {
+            display: block;
+            height: 100%;
+            border-radius: 3px;
+            background: var(--acc)
+        }
+
+        .vbar.amber span {
+            background: var(--sub)
+        }
+
+        .vbar.green span {
+            background: var(--user)
+        }
+
+        #treepane {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            min-height: 0
+        }
+
+        .treehead {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            padding: 10px 18px 6px;
+            margin: 6px 10px 6px 10px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px
+        }
+
+        .namesel {
+            box-sizing: border-box;
+            height: 28px;
+            width: 110px;
+            background: var(--ctl);
+            color: var(--fg);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 0 10px;
+            font: inherit;
+            font-size: 13px
+        }
+
+        .namesel:focus {
+            outline: none;
+            border-color: var(--acc)
+        }
+
+        .namesel {
+            margin-right: 10px
+        }
+
+        .namesel.on {
+            background: rgba(122, 162, 247, .22);
+            border-color: var(--acc)
+        }
+
+        .projwrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px
+        }
+
+        .projwrap input[type=checkbox] {
+            accent-color: var(--acc);
+            cursor: pointer;
+            margin: 0
+        }
+
+        .projdd {
+            position: relative;
+            display: inline-block
+        }
+
+        .projdd > button {
+            max-width: 220px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            background: var(--ctl);
+            color: var(--fg);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 0 8px;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer
+        }
+
+        .projmenu {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            z-index: 50;
+            min-width: 100%;
+            max-height: 320px;
+            overflow: auto;
+            background: var(--pop);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 4px 0;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, .4)
+        }
+
+        .projdd.open .projmenu {
+            display: block
+        }
+
+        .projmenu input[type=text] {
+            box-sizing: border-box;
+            width: calc(100% - 16px);
+            margin: 2px 8px 4px;
+            background: var(--ctl);
+            color: var(--fg);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 4px 7px;
+            font: inherit;
+            font-size: 13px
+        }
+
+        .projmenu input[type=text]:focus {
+            outline: none;
+            border-color: var(--acc)
+        }
+
+        .projmenu .projnone {
+            padding: 3px 10px;
+            color: var(--dim)
+        }
+
+        .projmenu label {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            padding: 3px 10px;
+            white-space: nowrap;
+            cursor: pointer
+        }
+
+        .projmenu label:hover {
+            background: var(--pop-hi)
+        }
+
+        /* the session filters sit in the title row, between the title and
+           Export; a narrow pane wraps them instead of overflowing */
+        .treehead #grp-filter {
+            gap: 6px;
+            flex-wrap: wrap;
+            white-space: nowrap;
+            flex: 0 1 auto;
+            min-width: 0;
+            margin: 0
+        }
+
+        /* the placeholder says it: no "filter by" in the title row */
+        .treehead #fbymark {
+            display: none
+        }
+
+        .treehead #expbtn {
+            margin-left: auto
+        }
+
+        /* the mode switch must stand out: the same orange with dark text in both
+           themes on purpose (#1a1a1a on #ff9e1a is about 9:1) */
+        #simplebtn {
+            background: #ff9e1a;
+            border-color: #ff9e1a;
+            color: #1a1a1a;
+            font-weight: 700
+        }
+
+        #simplebtn:hover {
+            background: #ffb547;
+            border-color: #ffb547
+        }

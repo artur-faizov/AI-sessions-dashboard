@@ -625,7 +625,7 @@ final class SessionsPanel extends JPanel implements Disposable {
             case "user" -> "Triggered by the user";
             case "start" -> "Session start";
             case "batch" -> "Same batch as the previous call";
-            case "assistant" -> "Triggered by the previous call's tools";
+            case "assistant" -> "Continues the AI's work: tool results or a harness message (no human input)";
             default -> kind.isEmpty() ? "Trigger" : kind;
         }).append("\n");
         parts(b, o.has("parts") ? o.getAsJsonArray("parts") : null);

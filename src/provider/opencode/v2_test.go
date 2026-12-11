@@ -333,3 +333,32 @@ func TestTreeStartCtxMatchesFirstCall(t *testing.T) {
 		t.Fatalf("v1 startctx: node %+v calls %+v err %v", n, calls, err)
 	}
 }
+
+func TestSessionTriggersMatchCallTrigger(t *testing.T) {
+	p, _ := v2Fixture(t)
+	calls, err := p.SessionCalls("s1")
+	if err != nil || len(calls) == 0 {
+		t.Fatalf("calls = %s, %v", jdump(calls), err)
+	}
+	// u1 is a user message and a4 belongs to s2: both are left out
+	ask := append(append([]provider.CallRec{}, calls...), provider.CallRec{Mid: "u1"}, provider.CallRec{Mid: "a4"})
+	got, err := p.SessionTriggers("s1", ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(calls) {
+		t.Fatalf("triggers for %d calls: %s", len(calls), jdump(got))
+	}
+	for _, c := range calls {
+		want, err := p.CallTrigger(c.Mid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if jdump(got[c.Mid]) != jdump(want) {
+			t.Fatalf("trigger of %s = %s, want %s", c.Mid, jdump(got[c.Mid]), jdump(want))
+		}
+	}
+	if got, err := p.SessionTriggers("nope", calls); err != nil || len(got) != 0 {
+		t.Fatalf("unknown session = %s, %v", jdump(got), err)
+	}
+}

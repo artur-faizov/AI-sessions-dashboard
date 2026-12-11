@@ -30,7 +30,7 @@ type prices struct {
 	MCost map[string]map[string]float64 `json:"mcost"`
 }
 
-// defaultPrices must match COST_DEF in index.html.
+// defaultPrices must match COST_DEF in src/js/base.js.
 func defaultPrices() prices {
 	return prices{Cost: map[string]priceField{
 		"in": {true, 4}, "out": {true, 20}, "reason": {true, 20}, "cw": {true, 5}, "cr": {true, 0.2},

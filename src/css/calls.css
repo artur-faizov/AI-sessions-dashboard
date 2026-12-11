@@ -1,0 +1,500 @@
+        /* contents: table headers and sorting, project rows, detail pane, calls table, timeline charts, split tabs and legends */
+        .ptitle {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--fg)
+        }
+
+        .thead {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: var(--pop);
+            display: flex;
+            gap: 10px;
+            align-items: baseline;
+            padding: 7px 4px;
+            margin-bottom: 6px;
+            border: 2px solid var(--edge);
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, .35)
+        }
+
+        .thead .grow {
+            flex: 1
+        }
+
+        .hlead {
+            width: 14px;
+            flex: none
+        }
+
+        .thc, .thl {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--fg);
+            white-space: nowrap
+        }
+
+        .th {
+            cursor: pointer;
+            overflow: visible
+        }
+
+        .th:hover .thl {
+            color: var(--acc)
+        }
+
+        .th.active, .th.active .thl {
+            color: var(--acc);
+            position: relative
+        }
+
+        .th.active::after {
+            content: '▾';
+            position: absolute;
+            right: 100%;
+            margin-right: 3px
+        }
+
+        .th.active.asc::after {
+            content: '▴'
+        }
+
+        .project {
+            color: var(--dim);
+            font-size: 12px;
+            padding: 10px 0 2px 6px;
+            letter-spacing: .3px
+        }
+
+        #detail h2 {
+            font-size: 15px;
+            margin: 0 0 8px
+        }
+
+        pre.prompt {
+            white-space: pre-wrap;
+            word-break: break-word;
+            background: var(--pre);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 12.5px;
+            max-height: 38vh;
+            overflow: auto
+        }
+
+        .sect {
+            color: var(--dim);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: .5px;
+            margin: 14px 0 6px
+        }
+
+        .empty {
+            color: var(--dim);
+            padding: 30px;
+            text-align: center
+        }
+
+        table.calls {
+            border-collapse: separate;
+            border-spacing: 0;
+            width: 100%;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums
+        }
+
+        table.calls th {
+            text-align: left;
+            color: var(--dim);
+            font-weight: 500;
+            white-space: nowrap;
+            padding: 3px 6px;
+            border-bottom: 1px solid var(--line)
+        }
+
+        table.calls th.srt {
+            cursor: pointer;
+            white-space: nowrap
+        }
+
+        table.calls th.srt:hover, table.calls th.srt.active {
+            color: var(--acc)
+        }
+
+        table.calls th.srt.active::after {
+            content: ' ▾'
+        }
+
+        table.calls th.srt.active.asc::after {
+            content: ' ▴'
+        }
+
+        table.calls td {
+            padding: 3px 6px;
+            border-bottom: 1px solid var(--rowline)
+        }
+
+        .ctxsize {
+            background: #ffd43b;
+            color: #1a1a1a;
+            font-weight: 700;
+            padding: 0 5px;
+            border-radius: 4px
+        }
+
+        table.calls tbody tr.gap td {
+            height: 10px;
+            pointer-events: none;
+            padding: 0;
+            border: 0
+        }
+
+        table.calls .vbar {
+            margin-right: 6px
+        }
+
+        table.calls tbody tr {
+            cursor: pointer
+        }
+
+        table.calls tbody tr:hover {
+            background: var(--ctl)
+        }
+
+        .dchart {
+            margin: 0 10px 8px;
+            padding: 6px 10px 4px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            font-size: 11px;
+            color: var(--dim)
+        }
+
+        .dstick {
+            position: sticky;
+            top: 0;
+            z-index: 3;
+            background: var(--bg);
+            padding-bottom: 8px
+        }
+
+        .dstick .dchart {
+            margin-bottom: 0
+        }
+
+        /* the zoomed chart is fixed full screen; lift its stacking context too */
+        .dstick:has(.dchart.full) {
+            z-index: 60
+        }
+
+        .dchart.full {
+            position: fixed;
+            inset: 20px;
+            z-index: 60;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            font-size: 13px;
+            box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6)
+        }
+
+        .dchart .dax {
+            display: flex;
+            justify-content: space-between;
+            align-items: center
+        }
+
+        .dchart .dplot {
+            position: relative;
+            height: 56px;
+            margin-top: 4px;
+            border-left: 1px solid var(--line);
+            border-bottom: 1px solid var(--line)
+        }
+
+        .dchart.full .dplot {
+            flex: 1;
+            height: auto
+        }
+
+        .dchart .dbar {
+            position: absolute;
+            bottom: 0;
+            min-width: 2px;
+            min-height: 1px;
+            box-sizing: border-box;
+            border: 1px solid var(--panel);
+            border-radius: 1px 1px 0 0
+        }
+
+        .dchart .dbar[data-go] {
+            cursor: pointer
+        }
+
+        .dchart .dbar:hover {
+            background: #fff
+        }
+
+        .dchart .dlegs {
+            display: flex;
+            gap: 14px
+        }
+
+        .dchart .dleg {
+            cursor: pointer;
+            user-select: none
+        }
+
+        .dchart .dleg.off {
+            opacity: .4;
+            text-decoration: line-through
+        }
+
+        .dchart .dtools {
+            display: flex;
+            align-items: center;
+            gap: 6px
+        }
+
+        .dchart .dzoom {
+            background: none;
+            border: 0;
+            padding: 2px;
+            color: var(--fg);
+            cursor: pointer;
+            line-height: 0
+        }
+
+        .dchart .dzoom:disabled {
+            opacity: .3;
+            cursor: default
+        }
+
+        .tsplit {
+            margin: 0 10px 8px;
+            font-size: 11px;
+            color: var(--dim)
+        }
+
+        .tsplit .tsbar {
+            display: flex;
+            height: 14px;
+            border-radius: 4px;
+            overflow: hidden;
+            background: var(--panel)
+        }
+
+        .tstab {
+            display: flex;
+            justify-content: center;
+            margin: 0 10px 3px;
+            height: 12px;
+            line-height: 0;
+            align-items: center;
+            background: var(--tab);
+            border-radius: 4px;
+            color: var(--dim);
+            cursor: pointer
+        }
+
+        .tstab:hover {
+            color: var(--fg);
+            background: var(--tab-hi)
+        }
+
+        .tsplit .tslegs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 16px;
+            margin-top: 4px
+        }
+
+        .tsplit .tstitle {
+            color: var(--fg);
+            font-weight: 600
+        }
+
+        .tsplit .tslegs b {
+            color: var(--fg)
+        }
+
+        .dsq {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            margin-right: 5px;
+            border-radius: 2px
+        }
+
+        .tsbar .ai, .dchart .dbar.ai, .dsq.ai, table.calls .dvbar .ai, .turnsep .dvbar .ai {
+            background: #5aa9ff
+        }
+
+        .tsbar .tool, .dchart .dbar.tool, .dsq.tool, table.calls .dvbar .tool {
+            background: #4fb3a3
+        }
+
+        .tsbar .human, .dchart .dbar.human, .dsq.human, table.calls .dvbar .human {
+            background: #f08a24
+        }
+
+        .tsbar .sub, .dchart .dbar.sub, .dsq.sub, table.calls .dvbar .sub {
+            background: #9b7fd9
+        }
+
+        .tsbar .unk, .dchart .dbar.unk, .dsq.unk, table.calls .dvbar .unk {
+            background: #6b7280
+        }
+
+        .dchart .dbar.long {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border-radius: 4px;
+            color: #e6e9ef;
+            font-size: 11px;
+            white-space: nowrap
+        }
+
+        .dchart .dbar.long.ai { background: #1f4a78 }
+        .dchart .dbar.long.tool { background: #1d4f6e }
+        .dchart .dbar.long.human { background: #7a4410 }
+        .dchart .dbar.long.sub { background: #463a6e }
+        .dchart .dbar.long.unk { background: #3a3e46 }
+
+        .dchart .dbar.long:hover {
+            background: #fff;
+            color: #0f1217
+        }
+
+        .segbar {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 16px;
+            margin: 0 10px 4px;
+            font-size: 11px;
+            color: var(--dim)
+        }
+
+        .segsw {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            user-select: none
+        }
+
+        .segsw .segsec {
+            width: 46px;
+            font-size: 11px
+        }
+
+        table.calls tbody tr.segrow td {
+            padding-top: 1px;
+            padding-bottom: 1px;
+            font-size: 11px;
+            color: var(--dim)
+        }
+
+        table.calls tbody tr.segrow td:last-child {
+            padding-left: 22px;
+            text-align: left
+        }
+
+        /* the call number comes first, its human / ask icons after it */
+        table.calls tbody td:first-child .human-ic {
+            margin: 0 0 0 6px;
+            vertical-align: -4px
+        }
+
+        /* indented so the call numbers stay a clean column on the left */
+        table.calls .seg-ic {
+            margin-left: 22px;
+            color: var(--dim);
+            vertical-align: -3px
+        }
+
+        /* a tool call that only searches (see searchOnly) */
+        table.calls .srch-ic {
+            margin-right: 5px;
+            color: var(--dim);
+            vertical-align: -1px
+        }
+
+        table.calls .dvbar {
+            display: inline-block;
+            width: 70px;
+            height: 6px;
+            margin-right: 6px;
+            border-radius: 3px;
+            background: var(--ctl2);
+            vertical-align: middle;
+            overflow: hidden
+        }
+
+        table.calls .dvbar span {
+            display: block;
+            height: 100%;
+            border-radius: 3px
+        }
+
+        /* a span still running (durCell run): moving stripes over its colour,
+           so the bar reads as live even when it is the longest one (100%) */
+        table.calls .dvbar.run span {
+            background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .35) 0 3px, transparent 3px 6px);
+            background-size: 8.5px 100%;
+            animation: dvrun 1s linear infinite
+        }
+
+        @keyframes dvrun {
+            to {
+                background-position: 8.5px 0
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            table.calls .dvbar.run span {
+                animation: none
+            }
+        }
+
+        table.calls .segerr, .segkv .segerr {
+            margin-left: 6px;
+            color: #e5534b
+        }
+
+        table.calls .segrun, .segkv .segrun {
+            margin-left: 6px;
+            color: #d29922
+        }
+
+        table.calls tbody tr.flash td {
+            animation: rowflash 1.6s ease-out
+        }
+
+        @keyframes rowflash {
+            from {
+                background: #3d4f7a
+            }
+            to {
+                background: transparent
+            }
+        }
+
+        .segkv {
+            display: flex;
+            gap: 12px;
+            font-size: 12px
+        }
+
+        .segkv span:first-child {
+            width: 110px;
+            color: var(--dim)
+        }

@@ -28,6 +28,9 @@ type server struct {
 
 	prices   priceStore    // token prices shared by the page and API clients
 	settings settingsStore // the page's settings, the same on every port
+
+	turnTexts   turnTextCache // /api/turns texts of finished calls
+	turnFlights turnFlights   // /api/turns computations in progress
 }
 
 func newServer(dev bool, providers []provider.Provider) *server {
@@ -137,6 +140,14 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/i18n.js":
 		writeBody(w, "application/javascript; charset=utf-8", "no-store", []byte(loadI18n(s.dev)))
+	case assetType(path) != "":
+		// the page's stylesheets and scripts: no-store like the page and i18n.js
+		b, ok := loadAsset(s.dev, path[1:])
+		if !ok {
+			http.Error(w, "404 Not Found", http.StatusNotFound)
+			return
+		}
+		writeBody(w, assetType(path), "no-store", b)
 	case strings.HasPrefix(path, "/sounds/") && !strings.Contains(path[len("/sounds/"):], "/"):
 		b, ok := webui.Sound(path[len("/sounds/"):])
 		if !ok {
@@ -162,6 +173,21 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// assetType is the Content-Type of a page asset path (/css/<name>.css or
+// /js/<name>.js, one level deep), "" for anything else.
+func assetType(path string) string {
+	for _, a := range [...]struct{ dir, ext, typ string }{
+		{"/css/", ".css", "text/css; charset=utf-8"},
+		{"/js/", ".js", "application/javascript; charset=utf-8"},
+	} {
+		if name, ok := strings.CutPrefix(path, a.dir); ok && len(name) > len(a.ext) &&
+			strings.HasSuffix(name, a.ext) && !strings.ContainsAny(name, `/\`) {
+			return a.typ
+		}
+	}
+	return ""
+}
+
 // writeBody sends b as a 200 response with the given content type and caching.
 func writeBody(w http.ResponseWriter, contentType, cacheControl string, b []byte) {
 	w.Header().Set("Content-Type", contentType)
@@ -174,7 +200,7 @@ func writeBody(w http.ResponseWriter, contentType, cacheControl string, b []byte
 // qualified ("<provider>:<own id>"); the provider that owns it answers.
 func (s *server) getByID(w http.ResponseWriter, path string) {
 	var kind, id string
-	for _, k := range []string{"prompt", "calls", "trigger", "context"} {
+	for _, k := range []string{"prompt", "calls", "turns", "trigger", "context"} {
 		if strings.HasPrefix(path, "/api/"+k+"/") {
 			kind, id = k, strings.TrimPrefix(path, "/api/"+k+"/")
 			break
@@ -213,6 +239,11 @@ func (s *server) getByID(w http.ResponseWriter, path string) {
 				}
 			}
 			out = resp
+		}
+	case "turns":
+		var turns []Turn
+		if turns, err = s.turns(p, raw); err == nil {
+			out = map[string]any{"turns": turns}
 		}
 	case "trigger":
 		var res *provider.TriggerResp

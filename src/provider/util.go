@@ -90,7 +90,7 @@ func FileUnchanged(prev, cur os.FileInfo) bool {
 // ActiveWindowMS is how recently a session must have been updated to count as "active".
 const ActiveWindowMS = 15 * 60 * 1000
 
-// BeatWindowMS is the longest "recent" window the UI offers: by default
+// BeatWindowMS is the UI's default period (the live last 24 hours): by default
 // sessions updated within it carry beats so the ECG can span that window.
 const BeatWindowMS = 24 * 60 * 60 * 1000
 
@@ -122,18 +122,6 @@ func ClipBeats(nodes []*SessionNode, from int64) {
 	}
 }
 
-// WaitBeforeMS is the time the session waited on a human before calls[i]: the
-// gap since the previous call when calls[i] was triggered by human input, else 0.
-func WaitBeforeMS(calls []CallRec, i int) int64 {
-	if i <= 0 || i >= len(calls) || calls[i].Hu == TrigNone {
-		return 0
-	}
-	if w := calls[i].Time - calls[i-1].Time; w > 0 {
-		return w
-	}
-	return 0
-}
-
 // StartCtx is SessionNode.StartCtx for a session's own calls as SessionCalls
 // returns them: the ctx of the first one, 0 when there is none.
 func StartCtx(calls []CallRec) int64 {
@@ -141,17 +129,6 @@ func StartCtx(calls []CallRec) int64 {
 		return 0
 	}
 	return calls[0].Ctx
-}
-
-// ActiveDur is dur minus all human waiting periods found in calls, never below 0.
-func ActiveDur(dur int64, calls []CallRec) int64 {
-	for i := range calls {
-		dur -= WaitBeforeMS(calls, i)
-	}
-	if dur < 0 {
-		return 0
-	}
-	return dur
 }
 
 // askNoise matches spans whose question marks are not questions: fenced and

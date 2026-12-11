@@ -67,6 +67,9 @@ type session struct {
 	responseTextSource            string
 	responseTools                 []string
 	lastMessage                   map[string]messageMark
+	// start is the session_meta start, lastEnd the latest recorded call end:
+	// request starts are clamped to them (see requestDur).
+	start, lastEnd int64
 }
 type messageMark struct{ text, source string }
 
@@ -160,6 +163,8 @@ func (s *session) sessionMeta(p *payload) {
 	s.dir = p.Cwd
 	if st := timestamp(p.Timestamp); st > 0 {
 		s.first = st
+		// a fork may also carry its parent's older meta: keep the latest
+		s.start = max(s.start, st)
 	}
 	s.agent = agentName(p.AgentRole, p.Nick, p.AgentPath)
 	var source struct {
@@ -264,6 +269,9 @@ func (s *session) eventMsg(p *payload, t, offset int64) {
 		s.busy = true
 	case "task_complete", "turn_aborted":
 		s.busy = false
+		// A response still open here was cut off before its token_count
+		// (the human interrupted it): no call will answer it.
+		s.dropResponse()
 		if p.Completed > 0 {
 			s.last = max(s.last, p.Completed)
 		}
@@ -373,12 +381,26 @@ func (s *session) message(role, text string, image bool, source string, t int64)
 	if image {
 		parts = append(parts, provider.TextPart("[Image attached]"))
 	}
+	// A real prompt while a response is open means that response was cut
+	// off without an abort record: it must not feed the next call.
+	s.dropResponse()
 	s.pending = &provider.TriggerResp{Case: "user", Time: t, Parts: parts}
 	s.hu = provider.TrigText
 	if image {
 		s.hu = provider.TrigImage
 	}
 }
+// dropResponse forgets the response in flight, if any, as emit does once it
+// records it. Its tools stay known (their segments have no call).
+func (s *session) dropResponse() {
+	s.response = false
+	s.responseTrigger = nil
+	s.responseHu = provider.TrigNone
+	s.texts = nil
+	s.responseTextSource = ""
+	s.responseTools = nil
+}
+
 func (s *session) beginResponse() {
 	if s.response {
 		return
@@ -435,6 +457,9 @@ func (s *session) rich(id string, u usage, total *usage, t, offset int64) {
 			c := u.normalized()
 			c.Mid = mid
 			c.Time = t
+			if old.Dur > 0 {
+				c.Dur = max(t-provider.CallStart(old), 0)
+			}
 			c.Model = old.Model
 			c.Hu = old.Hu
 			c.Ask = old.Ask
@@ -447,6 +472,7 @@ func (s *session) rich(id string, u usage, total *usage, t, offset int64) {
 			s.triggers[mid] = s.triggers[old.Mid]
 			delete(s.triggers, old.Mid)
 			s.seen[mid] = i
+			s.lastEnd = max(s.lastEnd, t)
 			v := *total
 			s.checkpoint = &v
 			return
@@ -494,11 +520,55 @@ func (s *session) legacy(total usage, last *usage, t, offset int64) {
 	i := s.emit(fmt.Sprintf("codex:%s:legacy:%d", s.id, offset), u, t)
 	s.snapshots[total] = i
 }
+
+// triggerTime is the time of a trigger, 0 when it has none.
+func triggerTime(tr *provider.TriggerResp) int64 {
+	if tr == nil {
+		return 0
+	}
+	t, _ := tr.Time.(int64)
+	return t
+}
+
+// requestDur is how long the response finishing at t took: Codex records a
+// call only when it ends, so its request is taken to go out with the input
+// that fed it (the human's message, the last tool output), or with the
+// session start for a first call nothing fed (a subagent). The start is no
+// earlier than the previous call's end (overlapping spans would be counted
+// twice) nor the session_meta start (a fork may inherit older messages).
+// 0 when unknown.
+func (s *session) requestDur(t int64) int64 {
+	start := triggerTime(s.responseTrigger)
+	if start <= 0 && len(s.calls) == 0 {
+		start = s.first
+	}
+	if start > 0 {
+		start = max(start, s.start, s.lastEnd)
+	}
+	if start <= 0 || t <= 0 || start > t {
+		return 0
+	}
+	return t - start
+}
+
+// pendingHuman is when human input was sent that no recorded call answers
+// yet (the reply is in flight or not started), 0 when none.
+func (s *session) pendingHuman() int64 {
+	if s.response && s.responseHu != provider.TrigNone {
+		return triggerTime(s.responseTrigger)
+	}
+	if !s.response && s.pending != nil && s.hu != provider.TrigNone {
+		return triggerTime(s.pending)
+	}
+	return 0
+}
+
 func (s *session) emit(mid string, u usage, t int64) int {
 	s.beginResponse()
 	c := u.normalized()
 	c.Mid = mid
 	c.Time = t
+	c.Dur = s.requestDur(t)
 	c.Model = s.model
 	c.Hu = s.responseHu
 	tr := s.responseTrigger
@@ -520,11 +590,7 @@ func (s *session) emit(mid string, u usage, t int64) int {
 	}
 	s.calls = append(s.calls, c)
 	s.triggers[mid] = tr
-	s.response = false
-	s.responseTrigger = nil
-	s.responseHu = provider.TrigNone
-	s.texts = nil
-	s.responseTextSource = ""
-	s.responseTools = nil
+	s.lastEnd = max(s.lastEnd, t)
+	s.dropResponse()
 	return len(s.calls) - 1
 }

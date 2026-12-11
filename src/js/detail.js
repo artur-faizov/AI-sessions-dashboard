@@ -1,0 +1,209 @@
+    // contents: detail pane: pick a session, load its calls/turns, selection, URL hash, reveal in tree
+    function emptyDetailHtml() {
+        return `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')}</span></div><div class="empty" id="detailempty">${tr('detail.select')}</div>`;
+    }
+
+    async function pick(id) {
+        sel = id;
+        TURNS_ERR = '';
+        const s = find(TREE, id);
+        if (!s) return;
+        document.querySelector('#detail').innerHTML = `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')} - <span id="dtitle" class="sesname" title="${esc(s.title)}">${esc(SNAME[s.id] || s.title)}</span></span> <button class="fbtn" id="call-fbtn" onclick="openCallFilter()" title="${tr('filter.calls.btn.title')}">${tr('filter.btn')}</button></div>
+  <div id="dscroll"><div id="calls">${tr('loading')}</div></div>`;
+        await fillDetail(id);
+    }
+
+    async function refreshDetail() {
+        const id = sel;
+        if (!id) return;
+        const s = find(TREE, id);
+        if (!s) return;
+        const h2 = document.querySelector('#dtitle');
+        if (h2) {
+            h2.textContent = SNAME[s.id] || s.title;
+            h2.title = s.title;
+        }
+        await fillDetail(id);
+    }
+
+    // loadTurns fetches the exchanges of session id into TURNS and resolves
+    // to true when they (or the error) are taken; the caller redraws. While a
+    // request for that session is in flight it is reused, not repeated: on a
+    // slow provider the 2 s refresh must not pile up requests.
+    function loadTurns(id) {
+        const f = loadTurns.flight;
+        if (f && f.id === id) return f.p;
+        const seq = loadTurns.seq = (loadTurns.seq || 0) + 1;
+        const fl = {id};
+        fl.p = fetch('/api/turns/' + encodeURIComponent(id))
+            .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+            .catch(e => ({error: e.message}))
+            .then(tj => {
+                if (loadTurns.flight === fl) loadTurns.flight = null;
+                if (sel !== id || seq !== loadTurns.seq) return false;
+                if (!tj.error) {
+                    TURNS = tj.turns || [];
+                    TURNS_SID = id;
+                    TURNS_ERR = '';
+                } else if (TURNS_SID !== id) TURNS_ERR = tj.error; // a failed refresh keeps the turns shown
+                return true;
+            });
+        loadTurns.flight = fl;
+        return fl.p;
+    }
+
+    async function fillDetail(id) {
+        const seq = fillDetail.seq = (fillDetail.seq || 0) + 1;
+        const [cj] = await Promise.all([getJson('/api/calls/' + encodeURIComponent(id), document.querySelector('#calls')), SIMPLE && loadTurns(id)]);
+        if (sel !== id || seq !== fillDetail.seq) return;
+        if (!SIMPLE) TURNS_SID = null; // not kept fresh in full mode
+        if (cj) {
+            CALLS = (cj.calls || []).map((c, i) => Object.assign({}, c, {n: i + 1}));
+            SEGS = cj.segs || [];
+            SEG_FLIP = new Set();
+            refreshCalls();
+            loadStartCtx();
+            loadTreeSpans(id);
+            renderSpan(SPAN_TREE);
+        }
+        updateFilterBtns();
+    }
+
+    function find(ns, id) {
+        for (const x of ns) {
+            if (x.id === id) return x;
+            const r = find(x.children, id);
+            if (r) return r
+        }
+        return null
+    }
+
+    function markSel(id) {
+        document.querySelectorAll('#tree .node.sel').forEach(x => x.classList.remove('sel'));
+        const nd = document.querySelector(`#tree .node[data-id="${CSS.escape(id)}"]`);
+        if (nd) nd.classList.add('sel');
+        return nd;
+    }
+
+    function syncUrl(id, push) {
+        if (typeof location === 'undefined' || typeof history === 'undefined') return;
+        const h = id ? '#session=' + encodeURIComponent(id) : '';
+        if (location.hash === h || (!h && !location.hash)) return;
+        const url = location.pathname + location.search + h;
+        if (push) history.pushState(null, '', url); else history.replaceState(null, '', url);
+    }
+
+    // expand every collapsed ancestor so the selected row is reachable in the tree
+    function revealPath(id) {
+        const path = [];
+        (function walk(ns) {
+            for (const x of ns) {
+                if (x.id === id) return true;
+                path.push(x.id);
+                if (walk(x.children)) return true;
+                path.pop();
+            }
+            return false;
+        })(TREE);
+        let changed = false;
+        for (const a of path) {
+            if (!EXPANDED.has(a)) changed = true;
+            COLLAPSED.delete(a);
+            EXPANDED.add(a);
+        }
+        if (changed) render();
+    }
+
+    function selectSession(id, o) {
+        o = o || {};
+        if (!find(TREE, id) || (load.done && !SHOWN_IDS.has(id))) return false;
+        if (o.reveal) revealPath(id);
+        const nd = markSel(id);
+        if (nd && o.scroll) nd.scrollIntoView({block: 'nearest'});
+        syncUrl(id, !!o.push);
+        if (sel !== id) {
+            clearTimeout(selectSession.t);
+            if (o.delay) {
+                sel = id;
+                selectSession.t = setTimeout(() => sel === id && pick(id), o.delay);
+            } else pick(id);
+        }
+        return true;
+    }
+
+    // clearSel: nothing selected — the detail panel shows the "select a session" hint
+    function clearSel() {
+        clearTimeout(selectSession.t);
+        sel = null;
+        CALLS = [];
+        TURNS = [];
+        TURNS_SID = null;
+        renderSpan(SPAN_TREE);
+        markSel('');
+        syncUrl(null);
+        document.querySelector('#detail').innerHTML = emptyDetailHtml();
+    }
+
+    function applyHashSel() {
+        if (typeof location === 'undefined') return;
+        let id = parseHashSel(location.hash);
+        if (id && !find(TREE, id)) id = legacyIds(TREE).get(id) || id; // a link from before the merged view
+        if (!id && sel) return clearSel();
+        if (id && id !== sel) selectSession(id, {reveal: true, scroll: true});
+    }
+
+    window.addEventListener('popstate', applyHashSel);
+
+    function visibleNodes() {
+        return [...document.querySelectorAll('#tree .node')].filter(n => n.offsetParent !== null);
+    }
+
+    function treeKey(e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
+        if (tag === 'BUTTON' && e.key === 'Enter') return;
+        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Home', 'End'].includes(e.key)) return;
+        const nodes = visibleNodes();
+        if (!nodes.length) return;
+        e.preventDefault();
+        const cur = nodes.findIndex(n => n.dataset.id === sel);
+        const go = i => selectSession(nodes[Math.max(0, Math.min(nodes.length - 1, i))].dataset.id, {scroll: true, delay: 150});
+        if (e.key === 'ArrowDown') return go(cur < 0 ? 0 : cur + 1);
+        if (e.key === 'ArrowUp') return go(cur < 0 ? 0 : cur - 1);
+        if (e.key === 'Home') return go(0);
+        if (e.key === 'End') return go(nodes.length - 1);
+        if (cur < 0) return;
+        const nd = nodes[cur];
+        const ul = nd.parentElement.querySelector(':scope > ul');
+        const open = ul && ul.style.display !== 'none';
+        if (e.key === 'Enter') {
+            if (ul) toggleNode(nd);
+        } else if (e.key === 'ArrowRight') {
+            if (ul && !open) toggleNode(nd);
+            else if (open) go(cur + 1);
+        } else if (e.key === 'ArrowLeft') {
+            if (open) toggleNode(nd);
+            else {
+                const up = nd.parentElement.parentElement.closest('li');
+                if (up) selectSession(up.querySelector(':scope > .node').dataset.id, {scroll: true, delay: 150});
+            }
+        }
+    }
+
+    document.querySelector('#tree').addEventListener('click', e => {
+        const nd = e.target.closest('.node');
+        if (nd && e.target.closest('.tgl.on')) return toggleNode(nd);
+        if (nd) {
+            dismissAttn(nd.dataset.id);
+            if (nd.dataset.id === sel) return;
+            selectSession(nd.dataset.id, {push: true});
+        }
+    });
+    document.querySelector('#tree').addEventListener('dblclick', e => {
+        const nd = e.target.closest('.node');
+        if (!nd || e.target.closest('.star, .rnbtn, .tgl')) return;
+        const sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+        toggleNode(nd);
+    });

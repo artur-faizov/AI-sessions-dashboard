@@ -53,7 +53,9 @@ type claudeMsg struct {
 	model       string
 	hasUsage    bool
 	human       string // real human text on user lines
+	cmd         string // slash command a typed user line carries ("/commit", "/x args")
 	meta        bool   // isMeta noise line
+	injected    bool   // user line the harness wrote (see claudeInjected), or noise tags only
 	txtBlk      bool   // user content array carries a real human text block
 	imgBlk      bool   // user content array carries an image block
 	texts       []string
@@ -105,7 +107,19 @@ type claudeRawLine struct {
 	Timestamp  string `json:"timestamp"`
 	Cwd        string `json:"cwd"`
 	IsMeta     bool   `json:"isMeta"`
-	AITitle    string `json:"aiTitle"`
+	// Origin is who wrote a user line: {"kind":"human"} for typed input;
+	// "task-notification", "peer", "coordinator" for the harness. Older
+	// transcripts carry none. PromptSource is "typed" or "queued" for human
+	// input, "sdk" for SDK prompts, "system" for harness lines.
+	Origin *struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
+	PromptSource string `json:"promptSource"`
+	// IsCompactSummary marks the summary the harness writes as a user line
+	// when it compacts the conversation ("This session is being continued
+	// from a previous conversation…").
+	IsCompactSummary bool   `json:"isCompactSummary"`
+	AITitle          string `json:"aiTitle"`
 	// ContinuedIn is set on a "continued-in" line.
 	ContinuedIn string `json:"continuedInSessionId"`
 	// ForkedFrom marks a line a fork (--fork-session, bb "thread fork") copied
@@ -183,33 +197,40 @@ var (
 	claudeCmdArgsRe = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
 )
 
-// claudeSlashCommand renders a slash command that carries arguments (e.g.
-// "/openspec-explore <question>") as human text; bare commands such as
-// "/model" stay noise.
-func claudeSlashCommand(t string) string {
+// claudeCommand renders the slash command a user line carries as typed:
+// "/name", plus " <args>" when it has arguments; withArgs reports the latter.
+// It returns "" when the line carries no <command-name>.
+func claudeCommand(t string) (cmd string, withArgs bool) {
 	name := claudeCmdNameRe.FindStringSubmatch(t)
-	args := claudeCmdArgsRe.FindStringSubmatch(t)
-	if name == nil || args == nil {
-		return ""
-	}
-	a := strings.TrimSpace(args[1])
-	if a == "" {
-		return ""
+	if name == nil {
+		return "", false
 	}
 	n := strings.TrimSpace(name[1])
+	if n == "" {
+		return "", false
+	}
 	if !strings.HasPrefix(n, "/") {
 		n = "/" + n
 	}
-	return n + " " + a
+	if args := claudeCmdArgsRe.FindStringSubmatch(t); args != nil {
+		if a := strings.TrimSpace(args[1]); a != "" {
+			return n + " " + a, true
+		}
+	}
+	return n, false
 }
 
 // claudeHumanText returns the real human text of a plain-string user content.
+// A slash command with arguments (e.g. "/openspec-explore <question>") is
+// human text; a bare one stays noise here, since local commands such as
+// "/model" look the same. It becomes human text once the model answers it
+// (see claudeParser.markSentCommand).
 func claudeHumanText(s string) string {
 	t := strings.TrimSpace(s)
 	if t == "" {
 		return ""
 	}
-	if cmd := claudeSlashCommand(t); cmd != "" {
+	if cmd, withArgs := claudeCommand(t); withArgs {
 		return cmd
 	}
 	for _, p := range claudeNoisePrefixes {
@@ -294,6 +315,7 @@ func (p *claudeParser) applyMessage(raw *claudeRawLine) {
 		return
 	}
 	m.meta = raw.Type == "user" && raw.IsMeta
+	m.injected = raw.Type == "user" && claudeInjected(raw)
 	if raw.Cwd != "" && f.cwd == "" {
 		f.cwd = raw.Cwd
 	}
@@ -305,6 +327,39 @@ func (p *claudeParser) applyMessage(raw *claudeRawLine) {
 	}
 	p.applyContent(raw, m)
 	f.messages = append(f.messages, m)
+	if m.role == "assistant" && m.model != "<synthetic>" {
+		p.markSentCommand()
+	}
+}
+
+// claudeHarnessOrigins are the origin kinds of user lines the harness writes:
+// background-task notifications, messages from other sessions, coordinator
+// hand-offs.
+var claudeHarnessOrigins = map[string]bool{"task-notification": true, "peer": true, "coordinator": true}
+
+// claudeInjected reports whether a user line's own fields say the harness
+// wrote it rather than the human: a "system" prompt source, a known harness
+// origin (see claudeHarnessOrigins) or a compaction summary. The content then
+// does not matter: it may quote anything. An unknown origin kind falls back
+// to the content rules, so a new kind of typed input still counts as human.
+func claudeInjected(raw *claudeRawLine) bool {
+	if raw.PromptSource == "system" || raw.IsCompactSummary {
+		return true
+	}
+	return raw.Origin != nil && claudeHarnessOrigins[raw.Origin.Kind]
+}
+
+// markSentCommand runs when a model reply is appended: when the line that fed
+// it (see claudeInputBefore) is a typed slash command without arguments, the
+// command's expansion went to the model, so the command is human input and
+// its text becomes the line's human text. Local commands (/model, /clear) get
+// no model reply and stay noise.
+func (p *claudeParser) markSentCommand() {
+	ms := p.f.messages
+	in := claudeInputBefore(ms, len(ms)-1)
+	if in != nil && in.role == "user" && !in.meta && in.human == "" && in.cmd != "" {
+		in.human = in.cmd
+	}
 }
 
 // applyAssistant fills m's model and usage. It returns false when the line
@@ -349,8 +404,10 @@ func (p *claudeParser) applyContent(raw *claudeRawLine, m *claudeMsg) {
 	}
 	var s string
 	if json.Unmarshal(content, &s) == nil {
-		if raw.Type == "user" && !raw.IsMeta {
+		if raw.Type == "user" && !raw.IsMeta && !m.injected {
 			m.human = claudeHumanText(s)
+			m.cmd, _ = claudeCommand(s)
+			m.injected = m.human == "" && m.cmd == "" && strings.TrimSpace(s) != ""
 		}
 		if m.human == "" {
 			m.texts = []string{s}
@@ -746,7 +803,8 @@ func (c *Provider) findSessionFile(sid string) *claudeFile {
 // humanTrig classifies the human input a user line carries: plain-string text
 // (text), an AskUserQuestion tool result (question), an ExitPlanMode tool
 // result (approval), or an image-only content array (image). Assistant
-// messages, tool outputs and isMeta noise lines are never human triggers.
+// messages, tool outputs, isMeta noise lines and lines the harness injected
+// (task notifications, see claudeMsg.injected) are never human triggers.
 func (f *claudeFile) humanTrig(m *claudeMsg) provider.Trig {
 	if m == nil || m.role != "user" || m.meta {
 		return provider.TrigNone
@@ -762,10 +820,26 @@ func (f *claudeFile) humanTrig(m *claudeMsg) provider.Trig {
 			return provider.TrigApproval
 		}
 	}
-	if m.imgBlk && !m.txtBlk {
+	if m.imgBlk && !m.txtBlk && !m.injected {
 		return provider.TrigImage
 	}
 	return provider.TrigNone
+}
+
+// pendingHuman is when the human sent input that no recorded call answers yet
+// (the transcript ends with it after the last call), 0 when none.
+func (f *claudeFile) pendingHuman() int64 {
+	var t int64
+	for i := len(f.messages) - 1; i >= 0; i-- {
+		m := f.messages[i]
+		if m.role == "assistant" && m.hasUsage {
+			return t // the first human input after the last call
+		}
+		if f.humanTrig(m) != provider.TrigNone {
+			t = m.timeMS
+		}
+	}
+	return 0 // no call yet: nothing to wait after
 }
 
 // asksHuman reports whether an assistant line calls AskUserQuestion.
@@ -784,7 +858,7 @@ func (f *claudeFile) calls() []provider.CallRec {
 
 func (f *claudeFile) buildCalls() []provider.CallRec {
 	calls := []provider.CallRec{}
-	var prev, lastIn *claudeMsg // lastIn: last line not written by the assistant
+	var lastIn *claudeMsg // lastIn: last line not written by the assistant
 	// A request spans several assistant lines (one per content block) and
 	// only its first line carries usage, so a question on a later line still
 	// belongs to the last call. A call also asks when it ends the turn (a
@@ -796,7 +870,7 @@ func (f *claudeFile) buildCalls() []provider.CallRec {
 			calls[last].Ask = true
 		}
 	}
-	for _, m := range f.messages {
+	for i, m := range f.messages {
 		if m.role == "user" && !m.meta {
 			if t := f.humanTrig(m); t == provider.TrigText || t == provider.TrigImage {
 				endTurn()
@@ -815,7 +889,7 @@ func (f *claudeFile) buildCalls() []provider.CallRec {
 				In: m.usage.in, Cr: m.usage.cr, Cw: m.usage.cw,
 				Out: m.usage.out - m.usage.think, Reason: m.usage.think,
 				Ctx:   m.usage.in + m.usage.cr + m.usage.cw,
-				Hu:    f.humanTrig(prev),
+				Hu:    f.humanTrig(f.inputBefore(i)),
 				Model: m.model, Dur: dur, End: end,
 			})
 			last, texts = len(calls)-1, nil
@@ -826,7 +900,6 @@ func (f *claudeFile) buildCalls() []provider.CallRec {
 				calls[last].Ask = true
 			}
 		}
-		prev = m
 		if m.role != "assistant" {
 			lastIn = m
 		}
@@ -853,6 +926,22 @@ func (f *claudeFile) issuers() map[string]string {
 		}
 	}
 	return out
+}
+
+// openToolUses lists the tool_use ids that have no tool_result yet.
+func (f *claudeFile) openToolUses() map[string]bool {
+	open := map[string]bool{}
+	for _, m := range f.messages {
+		for _, tu := range m.toolUses {
+			open[tu.id] = true
+		}
+		if m.role == "user" {
+			for _, tr := range m.toolResults {
+				delete(open, tr.id)
+			}
+		}
+	}
+	return open
 }
 
 // segments lists the spans a transcript spent in tools and waiting for the
@@ -1012,6 +1101,25 @@ func (f *claudeFile) stats() (in, out, reason, cr, cw, maxctx int64, model strin
 	return in, out, reason, cr, cw, maxctx, model, beats, byModel
 }
 
+// inputBefore is the line that fed the call starting at messages[i], nil for
+// the first line. A slash command writes its expansion as isMeta lines right
+// after the typed prompt, so those are skipped back to the prompt. The call's
+// Hu and its trigger case and parts all read the same line.
+func (f *claudeFile) inputBefore(i int) *claudeMsg {
+	return claudeInputBefore(f.messages, i)
+}
+
+func claudeInputBefore(ms []*claudeMsg, i int) *claudeMsg {
+	if i <= 0 || i >= len(ms) {
+		return nil
+	}
+	j := i - 1
+	for j > 0 && ms[j].role == "user" && ms[j].meta && ms[j-1].role == "user" {
+		j--
+	}
+	return ms[j]
+}
+
 // trigger builds the trigger response for a call mid, reporting ok=false when
 // the mid is not in this transcript.
 func (f *claudeFile) trigger(mid string) (*provider.TriggerResp, bool) {
@@ -1023,16 +1131,22 @@ func (f *claudeFile) trigger(mid string) (*provider.TriggerResp, bool) {
 		if i == 0 {
 			return res, true
 		}
-		// A slash command writes its expansion as isMeta lines right after
-		// the typed prompt; show the prompt rather than the empty expansion.
-		j := i - 1
-		for j > 0 && f.messages[j].role == "user" && f.messages[j].meta && f.messages[j-1].role == "user" {
-			j--
-		}
-		prev := f.messages[j]
+		// show a slash command's typed prompt rather than its empty expansion
+		prev := f.inputBefore(i)
 		res.Time = prev.timeMS
 		if prev.role == "user" {
 			res.Case, res.Parts = "user", f.userParts(prev)
+			// Tool results are written as user lines too, and so are the
+			// harness's own lines (task notifications, isMeta hand-backs);
+			// when the line carries no human input, the call continues the
+			// AI's own work, as its Hu says.
+			if f.humanTrig(prev) == provider.TrigNone && prev.human == "" {
+				if len(prev.toolResults) > 0 {
+					res.Case = "assistant"
+				} else if prev.injected || prev.meta {
+					res.Case, res.Parts = "assistant", f.injectedParts(i)
+				}
+			}
 		} else {
 			res.Case, res.Parts = "assistant", f.assistantParts(prev)
 		}
@@ -1080,6 +1194,29 @@ func (f *claudeFile) userParts(m *claudeMsg) []any {
 	}
 	for _, tu := range m.toolUses {
 		parts = append(parts, provider.ToolPart(tu.name, nil, tu.input, nil))
+	}
+	return parts
+}
+
+// injectedParts are the texts of the harness lines (task notifications,
+// isMeta hand-backs and reminders) written right before the call starting at
+// messages[i], in order.
+func (f *claudeFile) injectedParts(i int) []any {
+	k := i
+	for k > 0 {
+		m := f.messages[k-1]
+		if m.role != "user" || !(m.meta || m.injected) || len(m.toolResults) > 0 || f.humanTrig(m) != provider.TrigNone {
+			break
+		}
+		k--
+	}
+	parts := []any{}
+	for _, m := range f.messages[k:i] {
+		for _, txt := range m.texts {
+			if strings.TrimSpace(txt) != "" {
+				parts = append(parts, provider.TextPart(txt))
+			}
+		}
 	}
 	return parts
 }
@@ -1160,6 +1297,10 @@ func (c *Provider) claudeTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, 
 		}
 	}
 
+	provider.FillActiveAll(roots, func(n *provider.SessionNode) provider.ActivityInput {
+		f := idx.lookup(n.ID).file
+		return provider.ActivityInput{Calls: f.calls(), Pending: f.pendingHuman()}
+	})
 	for _, r := range roots {
 		provider.FillSubtree(r, provider.SortNodes)
 	}
@@ -1195,9 +1336,7 @@ func claudeNode(s *claudeSession, parent any, nowMS int64) *provider.SessionNode
 		ByModel:  byModel,
 		Source:   "claude",
 	}
-	calls := s.file.calls()
-	n.Dur = provider.ActiveDur(n.Dur, calls)
-	n.StartCtx = provider.StartCtx(calls)
+	n.StartCtx = provider.StartCtx(s.file.calls())
 	if s.isAgent {
 		agent := cmp.Or(s.meta.AgentType, "tool")
 		n.Agent = agent

@@ -1,17 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { runMain } from './page.mjs';
 
-// Same harness idea as refresh.test.mjs: run the exact shipped inline script in a
+// Same harness idea as refresh.test.mjs: run the exact shipped page scripts in a
 // sandbox with a minimal DOM/fetch/localStorage stub, then exercise the settings
 // "data sources" rows (one per provider: path with default, edit / reset, on/off,
 // stored choices re-applied, db_not_found state).
-
-const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-// the main inline script follows i18n.js (an earlier one syncs settings)
-const script = /<script src="\/i18n\.js"><\/script>\s*<script>\s*([\s\S]*?)\s*<\/script>/.exec(html);
-assert.ok(script, 'inline script not found in index.html');
 
 class El {
     constructor(name) {
@@ -23,7 +17,7 @@ class El {
         this.hidden = false;
         this.value = '';
         this.placeholder = '';
-        this.style = {setProperty() {}};
+        this.style = {setProperty() {}, removeProperty() {}};
         this.dataset = {};
         this.handlers = {};
         this.classList = {add() {}, remove() {}, toggle() {}};
@@ -31,6 +25,7 @@ class El {
     get innerHTML() { return this._html; }
     set innerHTML(v) { this._html = String(v); this.writes++; }
     addEventListener(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
+    setAttribute(k, v) { (this.attrs ||= {})[k] = String(v); }
     dispatch(ev) { for (const fn of this.handlers[ev] || []) fn(); }
     focus() {}
     scrollIntoView() {}
@@ -89,13 +84,15 @@ function boot({routes = {}, stored = null} = {}) {
     const ctx = {
         document, fetch, I18N, els, routes: rmap, fetchLog, localStorage: storage,
         window: {addEventListener() {}},
+        matchMedia: () => ({matches: false, addEventListener() {}}),
         CSS: {escape: s => s},
         setInterval: () => 0,
+        AbortController,
         setTimeout,
         clearTimeout,
         console,
     };
-    vm.runInNewContext(script[1], ctx);
+    runMain(ctx);
     return ctx;
 }
 

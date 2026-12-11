@@ -1,0 +1,359 @@
+        /* contents: the period row under the header (range button and its preset menu, ◀ ▶, period strip: time axis, activity histogram, veil, draggable selection) */
+        /* a full-width card right under the header, same surface; it filters
+           the session tree only (the tooltip says so), never the AI calls */
+        #spanrow {
+            flex: none;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 2px 10px 4px;
+            /* room for the selection standing out of the strip (6 px + its frame) */
+            padding: 9px 14px;
+            background: var(--hdr);
+            border: 1px solid var(--hdr-bd);
+            border-radius: 14px
+        }
+
+        #spanrow .fbtn {
+            height: 28px;
+            padding: 0 9px;
+            font-weight: 500
+        }
+
+        /* ◀ [range ▾] ▶ as one joined control; the range button is the anchor */
+        #spanpick {
+            position: relative;
+            flex: none;
+            display: inline-flex
+        }
+
+        #spanrow .fbtn.spanstep {
+            padding: 0 8px;
+            font-size: 10px;
+            color: var(--dim)
+        }
+
+        #spanprev {
+            border-radius: 6px 0 0 6px
+        }
+
+        #spannext {
+            border-radius: 0 6px 6px 0
+        }
+
+        #spanrow #spanbtn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 150px;
+            margin: 0 -1px;
+            border-radius: 0;
+            border-color: var(--edge);
+            background: var(--ctl2);
+            font-weight: 600;
+            white-space: nowrap;
+            position: relative
+        }
+
+        #spanrow .fbtn:hover, #spanbtn[aria-expanded=true] {
+            z-index: 1
+        }
+
+        #spanbtn[aria-expanded=true] {
+            border-color: var(--acc)
+        }
+
+        #spantxt {
+            flex: 1;
+            text-align: left
+        }
+
+        .spanclock {
+            width: 14px;
+            height: 14px;
+            color: var(--acc);
+            flex: none
+        }
+
+        /* a live range ends at now and follows it: a green clock */
+        #spanbtn.live .spanclock {
+            color: var(--ok)
+        }
+
+        #spanbtn .caret {
+            color: var(--dim);
+            font-size: 10px
+        }
+
+        #spanmenu {
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            z-index: 30;
+            display: flex;
+            gap: 4px;
+            padding: 6px;
+            background: var(--pop);
+            border: 1px solid var(--edge);
+            border-radius: 8px;
+            box-shadow: var(--pop-shadow)
+        }
+
+        #spanmenu[hidden] {
+            display: none
+        }
+
+        .spangrp {
+            display: flex;
+            flex-direction: column;
+            min-width: 150px
+        }
+
+        .spanhd {
+            padding: 2px 10px 4px;
+            color: var(--dim);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .04em
+        }
+
+        .spangrp > button {
+            border: 0;
+            border-radius: 5px;
+            padding: 5px 10px;
+            background: none;
+            color: var(--fg);
+            font: inherit;
+            font-size: 13px;
+            text-align: left;
+            cursor: pointer
+        }
+
+        .spangrp > button:hover, .spangrp > button:focus-visible {
+            background: var(--pop-hi);
+            outline: none
+        }
+
+        .spangrp > button.on {
+            background: var(--sel-bg);
+            box-shadow: inset 2px 0 var(--acc);
+            font-weight: 600
+        }
+
+        #spanrow .fbtn:disabled {
+            opacity: .35;
+            cursor: default;
+            border-color: var(--line)
+        }
+
+        /* the main time control: an activity histogram over a time axis that
+           zooms with the period (span.js), bright in both themes */
+        #spanbar {
+            position: relative;
+            flex: 1 1 300px;
+            min-width: 120px;
+            height: 44px;
+            background: var(--ctl);
+            border-radius: 6px;
+            /* visible: the selection stands out above and below the strip */
+            overflow: visible;
+            cursor: crosshair;
+            user-select: none;
+            touch-action: none
+        }
+
+        #spandays, #spanhist, #spanveil, #spanline {
+            position: absolute;
+            inset: 0
+        }
+
+        /* the axis: a 2 px line 15 px above the bottom, labels under it */
+        #spandays {
+            overflow: hidden;
+            border-radius: inherit
+        }
+
+        #spandays::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 14px;
+            border-top: 2px solid var(--fg)
+        }
+
+        /* one step: its tick, its label right of the tick, as wide as the step */
+        #spandays > div {
+            position: absolute;
+            box-sizing: border-box;
+            bottom: 0;
+            height: 14px;
+            padding-left: 4px;
+            color: var(--fg);
+            font-size: 11px;
+            line-height: 14px;
+            overflow: hidden;
+            white-space: nowrap
+        }
+
+        #spandays > div::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 5px;
+            border-left: 1px solid var(--fg);
+            opacity: .75
+        }
+
+        /* midnights (Mondays and the 1st with a day step): a tick through the
+           axis and the labels, the label bold */
+        #spandays > .major {
+            box-sizing: border-box;
+            height: 22px;
+            padding-top: 8px;
+            font-weight: 700
+        }
+
+        #spandays > .major::before {
+            height: 100%;
+            border-left-width: 2px;
+            margin-left: -1px;
+            opacity: 1
+        }
+
+        #spandays > .we {
+            opacity: .8
+        }
+
+        /* the selected session's line (#spanline) sits above the veil, under
+           only the selection frame, its handles and label */
+        #spanhist, #spanline {
+            width: 100%;
+            height: calc(100% - 16px);
+            pointer-events: none
+        }
+
+        #spanhist path {
+            fill: var(--span-hist)
+        }
+
+        /* outside the period the strip is dimmed (brush style) */
+        #spanveil {
+            overflow: hidden;
+            border-radius: inherit;
+            pointer-events: none
+        }
+
+        #spanveil > i {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            background: var(--span-veil)
+        }
+
+        #spanveil > i:first-child {
+            left: 0
+        }
+
+        #spanveil > i:last-child {
+            right: 0
+        }
+
+        #spannow {
+            position: absolute;
+            top: -6px;
+            bottom: -6px;
+            width: 0;
+            border-left: 1px dashed #e5484d;
+            pointer-events: none
+        }
+
+        #spansess {
+            position: absolute;
+            top: 0;
+            bottom: 16px;
+            box-sizing: border-box;
+            /* the selected session, in its own colour over the red activity */
+            background: var(--sess-fill);
+            border: 0 solid var(--sess-line);
+            border-width: 0 2px;
+            pointer-events: none
+        }
+
+        /* the selected period: a thick frame standing out of the strip, no fill (the
+           colours inside stay true; the dimmed outside does the highlighting) */
+        #spansel {
+            position: absolute;
+            top: -6px;
+            bottom: -6px;
+            background: none;
+            border: 3px solid var(--acc);
+            border-radius: 6px;
+            box-shadow: 0 0 8px var(--sel-glow);
+            box-sizing: border-box;
+            cursor: grab
+        }
+
+        /* its range, on top of it when it fits */
+        #spansellbl {
+            position: absolute;
+            top: 1px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 0 5px;
+            border-radius: 4px;
+            background: var(--acc);
+            color: var(--bg);
+            font-size: 10.5px;
+            font-weight: 700;
+            line-height: 14px;
+            white-space: nowrap;
+            pointer-events: none
+        }
+
+        #spansellbl[hidden] {
+            display: none
+        }
+
+        #spanhist.hassess path:not(.sess) {
+            fill: var(--span-hist-dim)
+        }
+
+        #spanline path {
+            fill: var(--sess-fill);
+            stroke: var(--sess-line);
+            stroke-width: 2.5px;
+            stroke-linejoin: round;
+            vector-effect: non-scaling-stroke;
+            filter: drop-shadow(0 0 1.5px var(--sess-halo))
+        }
+        #spansel > i {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 11px;
+            cursor: ew-resize
+        }
+
+        #spansel > .l {
+            left: -7px
+        }
+
+        #spansel > .r {
+            right: -7px
+        }
+
+        /* a grip on each edge */
+        #spansel > i::after {
+            content: '';
+            position: absolute;
+            left: 3px;
+            top: 50%;
+            width: 5px;
+            height: 14px;
+            margin-top: -7px;
+            border-radius: 2px;
+            background: var(--acc);
+            box-shadow: 0 0 0 1px var(--bg)
+        }

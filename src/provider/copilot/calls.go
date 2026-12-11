@@ -29,13 +29,72 @@ func (st *stream) asksAfter(i int) bool {
 	return false
 }
 
+// sentAt is when the request of the assistant message at i went out: the
+// time of the item before it (the user message or tool result that fed it, as
+// beats has it), else from (the stream's start). It is clamped to no earlier
+// than from and prevEnd (the end of the stream's previous call): overlapping
+// call spans would be counted twice, and a forked stream may carry older
+// inherited messages.
+func (st *stream) sentAt(i int, from, prevEnd int64) int64 {
+	start := from
+	for j := i - 1; j >= 0; j-- {
+		if t := st.items[j].timeMS; t > 0 {
+			start = t
+			break
+		}
+	}
+	return max(start, from, prevEnd)
+}
+
+// withDur sets rec.Dur from the request start: Copilot records an assistant
+// message when it ends, so Time is the finish and End stays 0.
+func withDur(rec provider.CallRec, start int64) provider.CallRec {
+	if start > 0 && rec.Time > start {
+		rec.Dur = rec.Time - start
+	}
+	return rec
+}
+
+// pendingHuman is when the human sent a message that no assistant message
+// answers yet, 0 when none.
+func (st *stream) pendingHuman() int64 {
+	if st == nil {
+		return 0
+	}
+	var t int64
+	for j := len(st.items) - 1; j >= 0; j-- {
+		it := st.items[j]
+		if it.kind == kindAssistant {
+			return t // the first human message after the last reply
+		}
+		if it.kind == kindUser && it.human && it.timeMS > 0 {
+			t = it.timeMS
+		}
+	}
+	return 0 // no call yet: nothing to wait after
+}
+
+// streamStart is when a node's stream began: the subagent's start, or the
+// session start for the root.
+func (s *session) streamStart(agentID string) int64 {
+	if agentID == "" {
+		return s.startMS
+	}
+	if sa := s.subagents[agentID]; sa != nil {
+		return sa.startMS
+	}
+	return 0
+}
+
 // calls returns one record per assistant API call of a node, in time order,
-// with token fields from the node's token source only.
+// with token fields from the node's token source only. Dur runs from the
+// request's input (see sentAt) to Time, the reply.
 func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 	st := s.streams[agentID]
 	if st == nil {
 		st = &stream{}
 	}
+	from := s.streamStart(agentID)
 	type msgPos struct {
 		it    *item
 		index int
@@ -47,6 +106,7 @@ func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 		}
 	}
 	calls := []provider.CallRec{}
+	var prevEnd int64 // end of the previous call, see sentAt
 	_, otelOK := s.otelNodeTokens(agentID, td.otel)
 	if rows := td.usage[usageKey{session: s.id, agent: agentID}]; !otelOK && len(rows) > 0 {
 		// Rows carry no message id: pair them with assistant messages by order.
@@ -63,7 +123,9 @@ func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 				}
 				rec.Hu = st.humanBefore(msgs[k].index)
 				rec.Ask = st.asksAfter(msgs[k].index)
+				rec = withDur(rec, st.sentAt(msgs[k].index, from, prevEnd))
 			}
+			prevEnd = max(prevEnd, rec.Time)
 			calls = append(calls, rec)
 		}
 		return calls
@@ -80,6 +142,8 @@ func (s *session) calls(agentID string, td tokenData) []provider.CallRec {
 				rec.In, rec.Cr, rec.Cw, rec.Out, rec.Reason, rec.Ctx = o.fresh(), o.cr, o.cw, o.out, o.reason, o.input
 			}
 		}
+		rec = withDur(rec, st.sentAt(m.index, from, prevEnd))
+		prevEnd = max(prevEnd, rec.Time)
 		calls = append(calls, rec)
 	}
 	return calls
