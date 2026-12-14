@@ -67,7 +67,7 @@ jobs:
             dist/ai-sessions-dashboard-setup.exe \
             idea-plugin/build/distributions/ai-sessions-dashboard-*.zip
 
-  # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask.
+  # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask (Casks/).
   mac-app:
     needs: release
     if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
@@ -86,3 +86,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/ai-sessions-dashboard-mac.zip --clobber
+
+  # Homebrew formula and cask (Formula/, Casks/ in this repo, which is the tap)
+  # → this release, committed to master. Only for the latest release, so a
+  # hand run for an older tag does not downgrade them.
+  brew:
+    needs: mac-app
+    if: ${{ !cancelled() && needs.mac-app.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+      - name: Bump and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --json tagName -q .tagName)
+          [ "$latest" = "$TAG" ] || { echo "$TAG is not the latest release ($latest): skip"; exit 0; }
+          bash scripts/brew-bump.sh "$TAG"
+          git diff --quiet && { echo "already at $TAG"; exit 0; }
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git commit -am "Homebrew: ai-sessions-dashboard ${TAG#v}"
+          git push origin HEAD:master
