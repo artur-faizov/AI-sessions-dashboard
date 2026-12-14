@@ -32,6 +32,38 @@
             box-shadow: 0 6px 16px rgba(0, 0, 0, .45)
         }
 
+        /* a popup's own link, on top: copy it and hand it to an AI */
+        .poplink {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--ctl);
+            font-size: 12px
+        }
+
+        .poplink[hidden] {
+            display: none
+        }
+
+        .plurl {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-family: ui-monospace, Consolas, monospace;
+            color: var(--dim);
+            user-select: all
+        }
+
+        .plcopy {
+            flex: none;
+            padding: 1px 8px;
+            font-size: 12px
+        }
+
         #fmodal-bg {
             position: absolute;
             inset: 0;

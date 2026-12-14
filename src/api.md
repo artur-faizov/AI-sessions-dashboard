@@ -10,7 +10,18 @@ for any request whose `Accept` header does not include `text/html`.
 Session and message ids are qualified as `<provider>:<own id>`, e.g.
 `claude:1a48…`, `opencode:ses_…`, `codex:…`, `copilot:…`, `folder:…`.
 A dashboard link `http://HOST/#session=<id>` names a session: URL-decode the
-part after `session=` and use it with the endpoints below.
+part after `session=` and use it with the endpoints below. A link copied from
+a popup also names one item of that session (URL-decode the value too):
+
+- `&call=<message id>` — one AI call: what preceded it and its reply
+  `GET /api/trigger/<message id>`; its numbers are the entry with that `mid`
+  in `GET /api/calls/<session id>`
+- `&context=<message id>` — the composition of that call's input context:
+  `GET /api/context/<message id>` (the start context is the first call's)
+- `&turn=<k>` — one exchange: the entry with that `k` in
+  `GET /api/turns/<session id>`, full texts via its `first_mid` / `last_mid`
+- `&span=<start>` — one tool run, wait or subagent: the entry of `segs` in
+  `GET /api/calls/<session id>` whose `start` (ms epoch) equals it
 
 ## Find a session (also a subagent) by id
 

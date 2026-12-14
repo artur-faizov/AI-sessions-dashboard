@@ -63,6 +63,7 @@
             loadStartCtx();
             loadTreeSpans(id);
             renderSpan(SPAN_TREE);
+            openPendingPop();
         }
         updateFilterBtns();
     }
@@ -147,7 +148,74 @@
         let id = parseHashSel(location.hash);
         if (id && !find(TREE, id)) id = legacyIds(TREE).get(id) || id; // a link from before the merged view
         if (!id && sel) return clearSel();
+        const pop = parseHashPop(location.hash);
+        PENDING_POP = id && pop ? Object.assign({sid: id}, pop) : null;
         if (id && id !== sel) selectSession(id, {reveal: true, scroll: true});
+        else openPendingPop();
+    }
+
+    // Popup links: a dashboard link may name one item of its session, opened in
+    // a popup — #session=<id>&call=<mid> (an AI call), &context=<mid> (a call's
+    // input context), &turn=<k> (an exchange), &span=<start ms> (a tool run or a
+    // wait). Each such popup shows its link on top, to copy and hand to an AI
+    // (/api/help tells it which endpoints serve each one).
+    const POP_KINDS = ['call', 'context', 'turn', 'span'];
+    let PENDING_POP = null;
+
+    function parseHashPop(hash) {
+        for (const k of POP_KINDS) {
+            const m = new RegExp('(?:^#|&)' + k + '=([^&]*)').exec(hash || '');
+            if (m && m[1]) try { return {kind: k, val: decodeURIComponent(m[1])}; } catch (e) { return null; }
+        }
+        return null;
+    }
+
+    // openPendingPop opens the popup a link named, once its session's data is in
+    function openPendingPop() {
+        const p = PENDING_POP;
+        if (!p || p.sid !== sel) return;
+        let i = -1;
+        if (p.kind === 'call' || p.kind === 'context') i = CALLS.findIndex(c => c.mid === p.val);
+        else if (p.kind === 'turn') i = TURNS_SID === sel ? TURNS.findIndex(t => String(t.k) === p.val) : -1;
+        else if (p.kind === 'span') i = SEGS.findIndex(x => String(x.start) === p.val);
+        if (i < 0) return; // not loaded yet: the next fill tries again
+        PENDING_POP = null;
+        if (p.kind === 'call') showCall(i);
+        else if (p.kind === 'context') ctxCall(i);
+        else if (p.kind === 'turn') showTurn(i);
+        else segDlgShow(SEGS[i], i);
+    }
+
+    function popLink(kind, val) {
+        if (!sel || typeof location === 'undefined') return '';
+        return location.origin + location.pathname + '#session=' + encodeURIComponent(sel) + '&' + kind + '=' + encodeURIComponent(val);
+    }
+
+    // setPopLink fills a popup's link line (el: its selector)
+    function setPopLink(el, kind, val) {
+        const e = document.querySelector(el);
+        if (!e) return;
+        const u = val == null ? '' : popLink(kind, val);
+        e.hidden = !u;
+        e.innerHTML = u ? `<span class="plurl" title="${esc(tr('poplink.tip'))}">${esc(u)}</span><button type="button" class="fbtn plcopy" onclick="copyPopLink(this)">${tr('poplink.copy')}</button>` : '';
+    }
+
+    function copyPopLink(b) {
+        const span = b.parentNode.querySelector('.plurl'), u = span.textContent;
+        const done = () => {
+            b.textContent = tr('poplink.copied');
+            setTimeout(() => { b.textContent = tr('poplink.copy'); }, 1500);
+        };
+        const fallback = () => { // no clipboard API: copy the selected text
+            const r = document.createRange();
+            r.selectNodeContents(span);
+            const s = getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+            try { if (document.execCommand('copy')) done(); } catch (e) { /* the text stays selected */ }
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(done, fallback);
+        else fallback();
     }
 
     window.addEventListener('popstate', applyHashSel);

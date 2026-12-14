@@ -491,3 +491,23 @@ test('simple mode: the last exchange does not grow on a human wait or past a new
     h = ctx.els.get('#calls').innerHTML;
     assert.ok(!h.includes('dvbar run') && h.includes(d(4000)), 'the work of a newer exchange does not stretch the previous one');
 });
+
+// A popup link (#session=<id>&call=<mid>, &context=, &turn=, &span=) opens its
+// popup once the session's calls are in.
+test('a popup link names one item and opens its popup when the session loads', async () => {
+    const ctx = boot({
+        '/api/tree': [sess()],
+        '/api/calls/s1': {calls: [call({mid: 'm1', ctx: 111}), call({mid: 'm2', ctx: 222})]},
+        '/api/trigger/m2': {case: 'user', parts: [], reply: ''},
+    });
+    await settle();
+    assert.equal(vm.runInContext("JSON.stringify(parseHashPop('#session=a&context=claude%3Ax'))", ctx), '{"kind":"context","val":"claude:x"}');
+    assert.equal(vm.runInContext("parseHashPop('#session=a')", ctx), null);
+    vm.runInContext("PENDING_POP = {sid: 's1', kind: 'call', val: 'm2'};", ctx);
+    await ctx.pick('s1');
+    await settle();
+    assert.ok(ctx.fetchLog.includes('/api/trigger/m2'), 'the named call is opened');
+    assert.equal(ctx.els.get('#modal').hidden, false);
+    assert.equal(vm.runInContext('PENDING_POP', ctx), null, 'opened once');
+    assert.equal(vm.runInContext('curCall', ctx), 1);
+});

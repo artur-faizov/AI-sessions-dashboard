@@ -175,6 +175,10 @@ call activity, and a "Full view" button that opens the session in this dashboard
     breakdown without showing the charts, outlined when over the threshold;
     **calls filter** (funnel) — a *view* section (collapse tool runs, hide runs
     shorter than N s), text and ranges
+- The popups of an AI call, an exchange, a context and a tool run / wait show
+  their own **link** on top (copy link): `#session=<id>&call=<mid>` (also
+  `context=`, `turn=<k>`, `span=<start>`). Opened, it selects the session and
+  opens that popup; handed to an AI, `/api/help` tells it which endpoints serve it
 - The page refreshes every **2 s**, in a background tab too
 - The orange **simple mode** switch (top right) trims the page: the tree keeps
   duration, context and price (no agent badge, model, tokens or cost bar), the

@@ -27,6 +27,7 @@
       <li>Charts above the AI calls hidden by default; start context opens from its own button</li>
       <li>Calls-pane fold state and divider position no longer change with the mode</li>
       <li>The theme no longer flashes the wrong colour after a restart</li>
+      <li>Call, exchange, context and tool-run popups show their own link on top: copy it to open the popup again or hand it to an AI (the API help explains it)</li>
     </ul>
     <p><b>3.4.13</b></p>
     <ul>

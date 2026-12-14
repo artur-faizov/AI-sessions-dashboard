@@ -181,6 +181,7 @@
         const call = CALLS.find(c => c.mid === x.mid);
         const open = i >= 0 && x.sub && find(TREE, x.sub);
         const row = (k, v) => `<div class="segkv"><span>${k}</span><span>${v}</span></div>`;
+        setPopLink('#seglink', 'span', i >= 0 ? x.start : null); // a wait before a call is not in SEGS: no link
         document.querySelector('#seghead').innerHTML = `<i class="dsq ${x.kind}"></i>${esc(x.name || chartLabel(x.kind))}`;
         document.querySelector('#segbody').innerHTML = [
             row(tr('calls.seg.kind'), esc(chartLabel(x.kind))),

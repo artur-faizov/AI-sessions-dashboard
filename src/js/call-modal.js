@@ -43,6 +43,7 @@
         const prev = CALLS[idx - 1];
         const d = prev ? c.ctx - prev.ctx : c.ctx;
         document.querySelector('#modal').hidden = false;
+        setPopLink('#modal-link', 'call', c.mid);
         document.querySelector('#modal-head').innerHTML = `<span>${tr('call.head', {n: c.n, total: CALLS.length, now: fmt(now.ctx), req: fmt(c.ctx), delta: fmt(d), fresh: fmt(c.in), out: fmt(c.out)})}</span><button id="modal-close" onclick="modalClose()">✕</button>`;
         updateNav();
         const body = document.querySelector('#modal-body');
@@ -210,6 +211,7 @@ ${esc(p.output)}${p.cut_o ? '\n' + tr('trig.trunc_out') : ''}` : ''}</pre></div>
         m.hidden = false;
         m.classList.add('ctxmode');
         const known = START_CTX.get(c.mid);
+        setPopLink('#modal-link', 'context', c.mid);
         document.querySelector('#modal-head').innerHTML = `<span id="ctxhead">${tr('ctx.modal.head', {ctx: fmt(known ? startOnly(known).ctx : c.ctx)})}</span><button id="modal-close" onclick="modalClose()">✕</button>`;
         document.querySelector('#modal-body').innerHTML = `<div class="ctxwhat">${tr('ctx.modal.what')}</div><div id="ccompbox"></div>`;
         await ctxShow(idx);
