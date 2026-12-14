@@ -53,7 +53,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+          # grouped downloads first; GitHub's generated changelog follows them
+          bash scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
             dist/dashboard-mac-darwin dist/dashboard-lin-x64 dist/dashboard-lin-arm64 dist/dashboard.exe \
             dist/ai-sessions-dashboard_*.deb \
             dist/ai-sessions-dashboard-setup.exe \
