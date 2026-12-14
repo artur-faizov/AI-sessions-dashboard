@@ -68,43 +68,20 @@
         SHOWN = {roots: 0, total: TREE.length};
         SHOWN_IDS = new Set();
         SHOWN_ROOTS = [];
-        const groupLine = (cls, label, vis) => {
-            const tot = vis.reduce((a, s) => ({tok: a.tok + tokEqOf(s.subtree), money: a.money + costNode(s)}), {tok: 0, money: 0});
-            return `<div class="${cls}">${label} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div>`;
-        };
-        const list = vis => {
-            let u = '<ul>';
-            for (const s of vis) {
-                SHOWN_ROOTS.push(s);
-                u += node(s, 1, HEARTS);
-            }
-            return u + '</ul>';
-        };
-        const byWt = TREE_GROUP === 'worktree';
-        for (const [dirName, sessions] of docmap(roots, byWt)) {
+        for (const [dirName, sessions] of docmap(roots)) {
             const vis = sessions.filter(matches);
             if (!vis.length) continue;
             groups++;
             SHOWN.roots += vis.length;
-            h += groupLine('project', esc(dirName), vis);
-            if (!byWt || !vis[0].repo) {
-                h += list(vis);
-                continue;
-            }
-            // one sub-group per worktree of the repo: the main one first
-            const wts = new Map();
+            const tot = vis.reduce((a, s) => {
+                return {tok: a.tok + tokEqOf(s.subtree), money: a.money + costNode(s)}
+            }, {tok: 0, money: 0});
+            h += `<div class="project">${dirName} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
             for (const s of vis) {
-                const k = s.wt || s.dir;
-                if (!wts.has(k)) wts.set(k, []);
-                wts.get(k).push(s);
+                SHOWN_ROOTS.push(s);
+                h += node(s, 1, HEARTS);
             }
-            const keys = [...wts.keys()].sort((a, b) => (a === dirName ? -1 : b === dirName ? 1 : 0));
-            for (const k of keys) {
-                const ss = wts.get(k), br = ss[0].branch || '?';
-                const where = k === dirName ? tr('tree.wt.main') : k.startsWith(dirName + '/') ? k.slice(dirName.length + 1) : k;
-                h += groupLine('project wtgroup', `<span class="wtbr">⎇ ${esc(br)}</span> <span class="wtpath">${esc(where)}</span>`, ss);
-                h += list(ss);
-            }
+            h += '</ul>';
         }
         if (!groups) h += `<div class="empty">${tr('tree.empty')}</div>`;
         setHtml(document.querySelector('#tree'), h);
@@ -179,12 +156,10 @@
         return h + '</li>';
     }
 
-    // docmap groups the roots by folder, or by git repo (the main worktree's
-    // folder; sessions outside git keep their folder) when byRepo
-    function docmap(list, byRepo) {
+    function docmap(list) {
         const g = new Map();
         for (const s of list) {
-            const k = (byRepo && s.repo) || s.dir || tr('tree.unknown_dir');
+            const k = s.dir || tr('tree.unknown_dir');
             if (!g.has(k)) g.set(k, []);
             g.get(k).push(s);
         }
