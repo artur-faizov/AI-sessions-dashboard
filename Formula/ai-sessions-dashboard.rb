@@ -3,24 +3,24 @@
 class AiSessionsDashboard < Formula
   desc "Token usage, context size and cost of Claude Code and Codex sessions"
   homepage "https://github.com/artur-faizov/AI-sessions-dashboard"
-  version "3.4.11"
+  version "3.4.12"
   license :cannot_represent
 
   on_macos do
     on_arm do
-      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.11/dashboard-mac-darwin"
-      sha256 "c635ff8cb9d90a60fd2d1cd4716d76109069e10af190a4bf4a132c60385271bd"
+      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.12/dashboard-mac-darwin"
+      sha256 "9f7b70bd1335ab087acf23e2cf31dcf12b7e1b3dcd1c993df43cf58d0e284835"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.11/dashboard-lin-x64"
-      sha256 "a0bb32781e6f196f41fe8163e0437f9f60c861ffd3976f124744091544f2236d"
+      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.12/dashboard-lin-x64"
+      sha256 "a4e664b7a9b74b46613bd4d1b0326f77dbafe93a3404a1b36408e343f29ecef3"
     end
     on_arm do
-      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.11/dashboard-lin-arm64"
-      sha256 "93ab1d437587721e5dd1a099e286aff5e4a6223582eb7a0b7b4ec559cabd5e77"
+      url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v3.4.12/dashboard-lin-arm64"
+      sha256 "847573a8ab22603d1df8403eff2b997b3ff8e096b9c1b1f3cdd0b4341a0e7c08"
     end
   end
 
