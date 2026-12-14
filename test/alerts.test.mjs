@@ -75,7 +75,7 @@ function boot(first, store = {}, extra = {}) {
             tree = t;
             await ctx.load();
         },
-        row: () => els.get('#tree').innerHTML,
+        row: () => els.get('#treebody').innerHTML,
         run: code => vm.runInContext(code, ctx),
     };
 }

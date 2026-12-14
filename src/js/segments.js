@@ -207,6 +207,17 @@
     // table (the chart still draws them); saved with the settings.
     // Full mode only: simple mode shows the exchanges table (turnsTable) instead.
     let SEG_COLLAPSED = false, SEG_FLIP = new Set(), SEG_MIN = {on: true, sec: 5};
+    // CHARTS_ON: the start-context tile and the timeline above the calls table;
+    // hidden by default so both panes' tables start at the same height
+    let CHARTS_ON = false;
+
+    function chartsToggle() {
+        CHARTS_ON = !CHARTS_ON;
+        saveSettings();
+        const b = document.querySelector('#chartbtn');
+        if (b) b.classList.toggle('on', CHARTS_ON);
+        refreshCalls();
+    }
 
     function segMinSet(on, sec) {
         SEG_MIN = {on, sec: sec >= 0 ? sec : SEG_MIN.sec};
@@ -276,10 +287,37 @@
     // segbar does not repeat it.
     let TILE_IN_CHART = false;
 
+    // segSwitch is the row above the calls table: only the start-context tile
+    // when the chart has no room for it. The view options (collapse tool runs,
+    // hide short ones, segOptsHtml) are a section of the AI calls filter.
     function segSwitch() {
-        const segs = SEGS.some(x => x.mid), tile = TILE_IN_CHART ? '' : startTile();
-        if (!segs && !CALLS.some(c => c.dur > 0)) return tile ? `<div class="segbar">${tile}</div>` : '';
-        return `<div class="segbar">${tile}${segs ?`<label class="segsw" title="${tr('calls.seg.collapse.tip')}"><input type="checkbox"${SEG_COLLAPSED ? ' checked' : ''} onchange="segAll(this.checked)">${tr('calls.seg.collapse')}</label>` : ''}<label class="segsw" title="${tr('calls.seg.short.tip')}"><input type="checkbox"${SEG_MIN.on ? ' checked' : ''} onchange="segMinSet(this.checked, SEG_MIN.sec)">${tr('calls.seg.short')}<input type="number" class="segsec" min="0" step="1" value="${SEG_MIN.sec}" onclick="event.stopPropagation()" onchange="segMinSet(SEG_MIN.on, parseFloat(this.value))">${tr('calls.seg.short.unit')}</label></div>`;
+        const tile = TILE_IN_CHART || !CHARTS_ON ? '' : startTile();
+        return tile ? `<div class="segbar">${tile}</div>` : '';
+    }
+
+    function segOptsHtml() {
+        const segs = SEGS.some(x => x.mid);
+        if (!segs && !CALLS.some(c => c.dur > 0)) return '';
+        return `${segs ?`<label class="segsw" title="${tr('calls.seg.collapse.tip')}"><input type="checkbox"${SEG_COLLAPSED ? ' checked' : ''} onchange="segAll(this.checked)">${tr('calls.seg.collapse')}</label>` : ''}<label class="segsw" title="${tr('calls.seg.short.tip')}"><input type="checkbox"${SEG_MIN.on ? ' checked' : ''} onchange="segMinSet(this.checked, SEG_MIN.sec)">${tr('calls.seg.short')}<input type="number" class="segsec" min="0" step="1" value="${SEG_MIN.sec}" onclick="event.stopPropagation()" onchange="segMinSet(SEG_MIN.on, parseFloat(this.value))">${tr('calls.seg.short.unit')}</label>`;
+    }
+
+    // startOpen opens the start-context breakdown from its strip button, next
+    // to the strip; the chart's tile opens the same, but needs the charts shown.
+    function startOpen() {
+        ctxCall(0);
+        anchorTo(document.querySelector('#modal'), document.querySelector('#modal-box'), document.querySelector('#startbtn'));
+    }
+
+    // syncStartBtn shows the start-context button once the session has a call,
+    // with the hazard look when that context is over the start threshold.
+    function syncStartBtn() {
+        const b = document.querySelector('#startbtn');
+        if (!b) return;
+        const c = CALLS[0];
+        b.hidden = !c;
+        if (!c) return;
+        const raw = START_CTX.get(c.mid), tot = raw ? startOnly(raw).ctx : c.ctx;
+        b.classList.toggle('start', startOver(tot));
     }
 
     function segOpen(i, ev) {

@@ -27,7 +27,7 @@
         const s = find(TREE, id);
         const ttl = e.target.closest('.ttl');
         if (!s || !ttl || ttl.querySelector('.rninput')) return;
-        forgetHtml(document.querySelector('#tree'));
+        forgetHtml(document.querySelector('#treebody'));
         const inp = document.createElement('input');
         inp.type = 'text';
         inp.className = 'rninput';

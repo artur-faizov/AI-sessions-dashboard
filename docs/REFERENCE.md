@@ -136,7 +136,7 @@ call activity, and a "Full view" button that opens the session in this dashboard
 
 ### Page layout, simple mode, theme
 
-- Under the header, a full-width **period** row: ◀ **range button** ▶, then a
+- The header is one row: on the left the **period** picker — ◀ **range button** ▶, then a
   period strip drawn as a timeline that zooms with the period: ~6× its part up to
   now, 2 hours to 28 days (≥ 36 px a day), ending at now when the period reaches
   it, else centred on it. Activity is drawn in ~100 buckets (1 min to a day) over
@@ -158,16 +158,28 @@ call activity, and a "Full view" button that opens the session in this dashboard
   window. A session is shown when it or a subagent was active at any moment of
   the period, with all its subagents. Despite its width the row filters only the
   **session tree** (and sets the window the session EKGs draw); the AI calls list
-  is never filtered by it. Below
-  it the session tree (left; its title bar holds the session filters — name,
-  projects, context size, favourites, extra filters — and Export, wrapping in a
-  narrow pane) and the selected session's calls (right) share the
-  rest of the window, split by a draggable divider (double-click resets it)
+  is never filtered by it. On the right of the header: settings ⚙ and theme ☾
+  with the version in small print under them, and the mode switch. Below it the
+  session tree (left) and the selected session's calls (right) share the rest of
+  the window, split by a draggable divider (double-click resets it; one width for
+  both modes). Neither pane has a title bar: the tables' column headers come first,
+  at the same height. Each pane has a narrow strip of icon buttons on its outer
+  side; what they open stands next to the strip:
+  - left strip (sessions): **filters** (funnel, with the number of active ones) —
+    name, projects, context size, favourites, then models, providers and ranges;
+    **highlight** — the context-size warn / crit and start-context thresholds;
+    **Export** (⭳) — the sessions the filtered list shows
+  - right strip (AI calls): **fold** › (the pane folds to a strip; one state for
+    both modes); **charts** — the start-context tile and the timeline above the
+    calls table, hidden by default (remembered); **start context** (pie) — its
+    breakdown without showing the charts, outlined when over the threshold;
+    **calls filter** (funnel) — a *view* section (collapse tool runs, hide runs
+    shorter than N s), text and ranges
 - The page refreshes every **2 s**, in a background tab too
 - The orange **simple mode** switch (top right) trims the page: the tree keeps
   duration, context and price (no agent badge, model, tokens or cost bar), the
-  context-highlight thresholds, the session filters, the session charts, the
-  calls filter and **Export** are hidden (the period row stays). The calls list
+  charts and the calls filter are hidden (the period picker and the sessions
+  strip stay). The calls list
   becomes one row per **exchange**: your message, the AI's reply, duration, and
   the context at its **start** (when your message reached the AI) and **end**
   (what its last AI call received). The choice is remembered

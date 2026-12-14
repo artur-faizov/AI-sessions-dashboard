@@ -149,7 +149,7 @@ test('choosing a preset filters the tree, highlights it and is saved', async () 
     ]}, {localStorage: ls});
     await settle();
     run(ctx, "pickPreset('m15')");
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.ok(tree.includes('data-id="p"') && tree.includes('data-id="k"'), 'a root shown for a recent subagent, with it');
     assert.ok(!tree.includes('data-id="old"'), 'a session idle for 2 h is left out');
     assert.equal(ctx.els.get('#spantxt').textContent, 'span.p.m15');
@@ -344,7 +344,7 @@ test('a short live window keeps an active session waiting on the user', async ()
     ]});
     await settle();
     run(ctx, "pickPreset('m15')");
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.ok(tree.includes('data-id="p"') && tree.includes('data-id="k"'), 'the active child and its parent');
     assert.ok(!tree.includes('data-id="idle"'));
 });

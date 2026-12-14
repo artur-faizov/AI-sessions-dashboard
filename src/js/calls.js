@@ -165,6 +165,7 @@
     function refreshCalls() {
         const el = document.querySelector('#calls');
         if (setHtml(el, callsTable(CALLS))) pinChart();
+        syncStartBtn();
     }
 
     // setCallSort cycles a calls column: descending, ascending, chronological.

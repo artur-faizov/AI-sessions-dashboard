@@ -23,15 +23,17 @@
     let SIMPLE = false;
     try { SIMPLE = localStorage.getItem('simple') === '1'; } catch (e) { /* storage unavailable */ }
 
-    // SPLIT: the calls pane width in % per mode (null = default), set by
-    // dragging the splitter; simple mode shows the narrower exchanges table, so it starts narrower
-    const SPLIT_DEF = {full: null, simple: 45};
-    let SPLIT = {full: null, simple: null};
-    try { Object.assign(SPLIT, JSON.parse(localStorage.getItem('split') || '{}')); } catch (e) { /* bad or no value */ }
-    const splitMode = () => SIMPLE ? 'simple' : 'full';
+    // SPLIT: the calls pane width in % (null = default), set by dragging the
+    // splitter. One value for both modes, so switching full / simple does not
+    // move the border; an old stored per-mode value {full, simple} keeps its full-mode width.
+    let SPLIT = null;
+    try {
+        const v = JSON.parse(localStorage.getItem('split') || 'null');
+        SPLIT = typeof v === 'number' ? v : v && typeof v.full === 'number' ? v.full : null;
+    } catch (e) { /* bad or no value */ }
 
     function applySplit() {
-        const main = document.querySelector('main'), w = SPLIT[splitMode()] ?? SPLIT_DEF[splitMode()];
+        const main = document.querySelector('main'), w = SPLIT;
         if (w == null) {
             main.style.removeProperty('--detailw');
             main.style.removeProperty('--detailmin');
@@ -42,25 +44,43 @@
     }
 
     function saveSplit(pct) {
-        SPLIT[splitMode()] = pct;
+        SPLIT = pct;
         try { localStorage.setItem('split', JSON.stringify(SPLIT)); } catch (e) { /* storage unavailable */ }
         applySplit();
     }
 
-    // DFOLD: the calls pane folded to a strip on the right, per mode;
-    // simple mode starts folded (the tree is the main view there)
-    const DFOLD = {full: false, simple: true};
-    try { Object.assign(DFOLD, JSON.parse(localStorage.getItem('collapsed') || '{}')); } catch (e) { /* bad or no value */ }
+    // DFOLD: the calls pane folded to a strip on the right. One value for both
+    // modes, so switching full / simple does not open or fold the pane. An old
+    // stored per-mode value {full, simple} keeps its full-mode state.
+    let DFOLD = false;
+    try {
+        const v = JSON.parse(localStorage.getItem('collapsed') || 'false');
+        DFOLD = typeof v === 'boolean' ? v : !!(v && v.full);
+    } catch (e) { /* bad or no value */ }
 
     function applyCollapsed() {
-        document.body.classList.toggle('dcollapsed', !!DFOLD[splitMode()]);
+        document.body.classList.toggle('dcollapsed', DFOLD);
         document.querySelector('#railtxt').textContent = tr('detail.calls');
         document.querySelector('#detailrail').title = tr('detail.expand');
         document.querySelectorAll('.dcollapse').forEach(b => b.title = tr('detail.collapse'));
     }
 
+    // anchorTo opens a dialog next to the side-strip button that opened it, like
+    // the strip menus, instead of in the middle of the screen: to the right of
+    // a button in the left strip, to the left of one in the right strip, top
+    // aligned with the button and kept inside the window.
+    function anchorTo(ovl, box, btn) {
+        ovl.classList.add('anchored');
+        box.style.left = box.style.right = '';
+        if (!btn) return;
+        const r = btn.getBoundingClientRect();
+        if (r.left < innerWidth / 2) box.style.left = (r.right + 6) + 'px';
+        else box.style.right = (innerWidth - r.left + 6) + 'px';
+        box.style.top = Math.max(8, Math.min(r.top, innerHeight - box.offsetHeight - 8)) + 'px';
+    }
+
     function setDetailCollapsed(v) {
-        DFOLD[splitMode()] = v;
+        DFOLD = !!v;
         try { localStorage.setItem('collapsed', JSON.stringify(DFOLD)); } catch (e) { /* storage unavailable */ }
         applyCollapsed();
     }
@@ -108,11 +128,10 @@
     function applyLangStatic() {
         document.documentElement.lang = I18N.curLang();
         document.title = tr('doc.title');
-        const fb = document.querySelector('#tree-fbtn');
-        fb.title = tr('filter.btn.title');
         updateFilterBtns();
-        document.querySelector('#fbymark').textContent = tr('filter.by');
+        document.querySelector('#fddbtn').title = tr('filter.menu.title');
         document.querySelector('#treetitle').textContent = tr('tree.title');
+        document.querySelector('#treetitle').title = tr('tree.th.session.tip');
         document.querySelector('#hlbox').title = tr('hl.title');
         document.querySelector('#hllabel').textContent = tr('filter.threshold');
         document.querySelector('#hlwarn').title = tr('hl.warn.title');
@@ -129,6 +148,9 @@
         document.querySelector('#chklabel').textContent = tr('filter.favourites');
         document.querySelector('#version').title = tr('version.title');
         document.querySelector('#gearbtn').title = tr('gear.title');
+        document.querySelector('#hddbtn').title = tr('hl.menu');
+        document.querySelector('#hlhead').textContent = tr('hl.menu.head');
+        document.querySelector('#fddhead').textContent = tr('filter.menu.head');
         document.querySelector('#gearstats').textContent = tr('gear.stats');
         syncGearStats();
         document.querySelector('#gearcost').textContent = tr('gear.cost');
@@ -140,7 +162,6 @@
         document.querySelector('#gearreset').textContent = tr('gear.reset');
         document.querySelector('#gearformula').title = tr('gear.formula.tip');
         document.querySelector('#splitter').title = tr('splitter.title');
-        document.querySelector('#expbtn').textContent = tr('exp.btn');
         document.querySelector('#expbtn').title = tr('exp.btn.title');
         document.querySelector('#exphead').textContent = tr('exp.head');
         document.querySelector('#expall').textContent = tr('exp.all');
@@ -234,8 +255,8 @@
         render();
         if (sel) pick(sel);
         if (curCall >= 0) showCall(curCall);
-        if (fmodalKind === 'tree') openTreeFilter();
-        else if (fmodalKind === 'call') openCallFilter();
+        if (!document.querySelector('#grp-filter').hidden) fillTreeExtra();
+        if (fmodalKind === 'call') openCallFilter();
     }
 
     // nothing in the URL: open the most recently updated active session, else the most recent one

@@ -86,7 +86,7 @@
             position: fixed;
             left: 18px;
             right: 18px;
-            top: 64px;
+            top: 74px;
             background: var(--bg);
             border: 1px solid var(--line);
             border-radius: 8px;
@@ -99,7 +99,7 @@
             align-items: flex-start;
             align-content: flex-start;
             gap: 14px;
-            max-height: calc(100vh - 90px);
+            max-height: calc(100vh - 100px);
             overflow-y: auto
         }
 

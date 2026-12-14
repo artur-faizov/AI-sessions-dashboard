@@ -10,7 +10,7 @@
         CTX_MODAL = false;
         const m = document.querySelector('#modal');
         m.hidden = true;
-        m.classList.remove('ctxmode');
+        m.classList.remove('ctxmode', 'anchored');
     }
 
     function callPick(mid) {

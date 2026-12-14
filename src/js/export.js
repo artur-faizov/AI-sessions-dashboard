@@ -16,7 +16,9 @@
         document.querySelector('#expdir').value = dir;
         expMsg('', false);
         expRender();
-        document.querySelector('#expdlg').hidden = false;
+        const dlg = document.querySelector('#expdlg');
+        dlg.hidden = false;
+        anchorTo(dlg, dlg.querySelector('.ovl-box'), document.querySelector('#expbtn'));
     }
 
     function expClose() { document.querySelector('#expdlg').hidden = true; }

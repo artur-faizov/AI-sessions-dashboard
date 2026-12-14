@@ -119,7 +119,7 @@ test('roots of every provider share one tree, each with its provider icon', asyn
         '/api/tree': [sess('claude', 's1', {children: [kid]}), sess('codex', 's1'), sess('gemini', 'g1')],
     }});
     await settle();
-    const html = ctx.els.get('#tree').innerHTML;
+    const html = ctx.els.get('#treebody').innerHTML;
     assert.ok(html.includes('data-id="claude:s1"') && html.includes('data-id="codex:s1"'), 'both roots listed');
     assert.ok(html.includes("url('/icons/claude.svg')") && html.includes("url('/icons/codex.svg')"), 'roots carry their icon');
     assert.equal(html.split('class="provic').length - 1, 3, 'one icon per root, none on subagents');
@@ -143,7 +143,7 @@ test('favourites and names stored under bare ids move to the qualified ids', asy
     const saved = JSON.parse(ctx.localStorage.getItem('ttree-settings'));
     assert.deepEqual(saved.chk.marked.sort(), ['claude:s1', 'gone']);
     assert.deepEqual(saved.names, {'codex:x9': 'mine'});
-    assert.ok(ctx.els.get('#tree').innerHTML.includes('mine'), 'the local name shows');
+    assert.ok(ctx.els.get('#treebody').innerHTML.includes('mine'), 'the local name shows');
 });
 
 // Context composition: the opencode prefix capture states.
@@ -250,17 +250,17 @@ test('a tree row gets the hazard stripe only when its start context is above HOT
         sess('claude', 'big', {startctx: 62000}), sess('claude', 'small', {startctx: 30000}), sess('claude', 'none'),
     ]}});
     await settle();
-    let html = ctx.els.get('#tree').innerHTML;
+    let html = ctx.els.get('#treebody').innerHTML;
     assert.match(nodeHtml(html, 'claude:big'), /<span class="startbar" data-alarm="start\.alarm" data-alarm2="start\.alarm\.sub"><\/span>/);
     assert.ok(!nodeHtml(html, 'claude:small').includes('startbar'), 'below the threshold');
     assert.ok(!nodeHtml(html, 'claude:none').includes('startbar'), 'unknown start context');
     for (const off of ['null', '0']) {
         vm.runInContext(`HOT.start = ${off}; render();`, ctx);
-        html = ctx.els.get('#tree').innerHTML;
+        html = ctx.els.get('#treebody').innerHTML;
         assert.ok(!html.includes('startbar'), `HOT.start = ${off} turns the stripe off`);
     }
     vm.runInContext('HOT.start = 60; render();', ctx);
-    assert.ok(nodeHtml(ctx.els.get('#tree').innerHTML, 'claude:big').includes('startbar'));
+    assert.ok(nodeHtml(ctx.els.get('#treebody').innerHTML, 'claude:big').includes('startbar'));
 });
 
 const startRoutes = (o = {}) => ({
@@ -277,6 +277,7 @@ const startRoutes = (o = {}) => ({
 test('selecting a session flags call #1, draws the start tile and reads the composition once, never capturing', async () => {
     const ctx = boot({routes: startRoutes()});
     await settle();
+    vm.runInContext('CHARTS_ON = true;', ctx);
     await ctx.pick('opencode:s1');
     await settle();
     let html = ctx.els.get('#calls').innerHTML;
@@ -310,7 +311,7 @@ test('selecting a session flags call #1, draws the start tile and reads the comp
 test('without a stored composition the tile is a grey disk with the total of call #1', async () => {
     const ctx = boot({routes: startRoutes({'/api/context/opencode%3Am1': undefined})});
     await settle();
-    vm.runInContext('HOT.start = 100;', ctx);
+    vm.runInContext('HOT.start = 100; CHARTS_ON = true;', ctx);
     await ctx.pick('opencode:s1');
     await settle();
     const html = ctx.els.get('#calls').innerHTML;
@@ -327,12 +328,29 @@ test('a session without a timeline shows the tile in the segbar', async () => {
     routes['/api/calls/opencode%3As1'] = {calls: routes['/api/calls/opencode%3As1'].calls.map(c => ({...c, dur: 0}))};
     const ctx = boot({routes});
     await settle();
+    vm.runInContext('CHARTS_ON = true;', ctx);
     await ctx.pick('opencode:s1');
     await settle();
     const html = ctx.els.get('#calls').innerHTML;
     assert.ok(!html.includes('class="drow"'), 'no timeline');
     assert.match(html, /<div class="segbar"><button class="ctxtile start"/);
     assert.equal(html.split('class="ctxtile').length - 1, 1);
+});
+
+// The charts (tile and timeline) are hidden by default; the start context
+// still opens from its strip button, which flags an over-threshold start.
+test('charts are hidden by default; the start-context button stands in for the tile', async () => {
+    const ctx = boot({routes: startRoutes()});
+    await settle();
+    await ctx.pick('opencode:s1');
+    await settle();
+    const html = ctx.els.get('#calls').innerHTML;
+    assert.ok(!html.includes('ctxtile') && !html.includes('class="drow"') && !html.includes('dstick'), 'no tile, no timeline');
+    assert.match(html, /<td class="num startcell"><span class="startbar"/, 'row #1 is still flagged');
+    const b = ctx.els.get('#startbtn');
+    assert.equal(b.hidden, false, 'the start-context button shows once there is a call');
+    vm.runInContext('chartsToggle();', ctx);
+    assert.match(ctx.els.get('#calls').innerHTML, /<div class="drow"><button class="ctxtile start"/, 'the toggle brings the charts back');
 });
 
 test('saved highlight thresholds without a start threshold get the default 50', async () => {

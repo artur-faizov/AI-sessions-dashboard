@@ -38,7 +38,7 @@
                 models: [...treeFilter.models], providers: [...treeFilter.providers], dirs: [...treeFilter.dirs]
             });
             localStorage.setItem(SET_KEY, JSON.stringify({v: 2, tree, call: callFilter, hot: HOT, span: SPAN,
-                chk: {only: CHK.only, marked: [...CHK.marked]}, names: SNAME, cost: COST, mcost: MCOST, segc: SEG_COLLAPSED, segmin: SEG_MIN, csort: CSORT}));
+                chk: {only: CHK.only, marked: [...CHK.marked]}, names: SNAME, cost: COST, mcost: MCOST, segc: SEG_COLLAPSED, segmin: SEG_MIN, charts: CHARTS_ON, csort: CSORT}));
         } catch (e) { /* storage unavailable — ignore */ }
     }
 
@@ -86,6 +86,7 @@
             else if (sp && sp.preset === null && Number.isFinite(sp.from) && Number.isFinite(sp.to) && sp.from < sp.to)
                 SPAN = {preset: null, from: Math.max(sp.from, sp.to - SPAN_MAX), to: sp.to};
             SEG_COLLAPSED = s.segc === true;
+            CHARTS_ON = s.charts === true;
             if (s.segmin && typeof s.segmin.sec === 'number') SEG_MIN = {on: s.segmin.on !== false, sec: s.segmin.sec};
             if (s.csort && typeof s.csort.key === 'string') CSORT = {key: s.csort.key, asc: !!s.csort.asc};
             if (s.chk) CHK = Object.assign({only: false, marked: new Set(s.chk.marked || [])}, {only: !!s.chk.only});
@@ -122,16 +123,15 @@
     }
 
     function updateFilterBtns() {
-        const lbl = n => tr('filter.extra') + (n ? ' · ' + n : '');
-        const tb = document.querySelector('#tree-fbtn');
-        const tn = treeFilterCount(treeFilter) - (treeFilter.dirs.size && !treeFilter.dirsOff ? 1 : 0);
-        tb.classList.toggle('on', tn > 0);
-        tb.textContent = lbl(tn);
+        const mb = document.querySelector('#fddbtn');
+        const mn = treeFilterCount(treeFilter) + (hotFilterActive() ? 1 : 0) + (CHK.only ? 1 : 0);
+        mb.classList.toggle('on', mn > 0);
+        mb.innerHTML = '<svg class="ficon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="currentColor"/></svg>' + (mn ? '<b>' + mn + '</b>' : '');
         const cb = document.querySelector('#call-fbtn');
         if (cb) {
             const cn = callFilterCount(callFilter);
             cb.classList.toggle('on', cn > 0);
-            cb.textContent = lbl(cn);
+            cb.innerHTML = '<svg class="ficon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="currentColor"/></svg>' + (cn ? '<b>' + cn + '</b>' : '');
         }
         updateFilterCount();
     }
@@ -211,8 +211,36 @@
     function updateFilterCount() {
         refreshProjSel();
         const el = document.querySelector('#fcount');
+        const tc = document.querySelector('#ftcount');
+        if (tc) tc.textContent = tr('ftree.count', {n: SHOWN.roots, total: SHOWN.total});
         if (!el) return;
         el.textContent = fmodalKind === 'tree'
             ? tr('ftree.count', {n: SHOWN.roots, total: SHOWN.total})
             : tr('fcall.count', {n: VISIBLE.length, total: CALLS.length});
     }
+
+    // Two menus in the tree's column-header row: the session filters and the
+    // highlight thresholds. A button opens its menu (and closes the other); a
+    // click outside or Escape closes it.
+    const DDS = {fdd: ['#fddbtn', '#grp-filter', '#namesel'], hdd: ['#hddbtn', '#hlmenu', '#hlwarn']};
+
+    function ddOpen(key, on) {
+        const [btn, menu, focus] = DDS[key], m = document.querySelector(menu);
+        if (m.hidden === !on) return;
+        m.hidden = !on;
+        document.querySelector(btn).setAttribute('aria-expanded', on ? 'true' : 'false');
+        if (on && key === 'fdd') fillTreeExtra();
+        if (on) document.querySelector(focus).focus();
+    }
+
+    for (const key of Object.keys(DDS)) document.querySelector(DDS[key][0]).addEventListener('click', () => {
+        const open = document.querySelector(DDS[key][1]).hidden;
+        for (const k of Object.keys(DDS)) ddOpen(k, open && k === key);
+    });
+    document.addEventListener('click', e => {
+        if (!e.target.isConnected) return;
+        for (const k of Object.keys(DDS)) if (!e.target.closest('#' + k)) ddOpen(k, false);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') for (const k of Object.keys(DDS)) ddOpen(k, false);
+    });

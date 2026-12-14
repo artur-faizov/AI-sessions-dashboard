@@ -1,20 +1,5 @@
-        /* contents: the period row under the header (range button and its preset menu, ◀ ▶, period strip: time axis, activity histogram, veil, draggable selection) */
-        /* a full-width card right under the header, same surface; it filters
-           the session tree only (the tooltip says so), never the AI calls */
-        #spanrow {
-            flex: none;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 2px 10px 4px;
-            /* room for the selection standing out of the strip (6 px + its frame) */
-            padding: 9px 14px;
-            background: var(--hdr);
-            border: 1px solid var(--hdr-bd);
-            border-radius: 14px
-        }
-
-        #spanrow .fbtn {
+        /* contents: the period controls on the left of the header (range button and its preset menu, ◀ ▶, period strip: time axis, activity histogram, veil, draggable selection) */
+        #spanpick .fbtn {
             height: 28px;
             padding: 0 9px;
             font-weight: 500
@@ -27,7 +12,7 @@
             display: inline-flex
         }
 
-        #spanrow .fbtn.spanstep {
+        #spanpick .fbtn.spanstep {
             padding: 0 8px;
             font-size: 10px;
             color: var(--dim)
@@ -41,7 +26,7 @@
             border-radius: 0 6px 6px 0
         }
 
-        #spanrow #spanbtn {
+        #spanpick #spanbtn {
             display: inline-flex;
             align-items: center;
             gap: 6px;
@@ -55,7 +40,7 @@
             position: relative
         }
 
-        #spanrow .fbtn:hover, #spanbtn[aria-expanded=true] {
+        #spanpick .fbtn:hover, #spanbtn[aria-expanded=true] {
             z-index: 1
         }
 
@@ -140,7 +125,7 @@
             font-weight: 600
         }
 
-        #spanrow .fbtn:disabled {
+        #spanpick .fbtn:disabled {
             opacity: .35;
             cursor: default;
             border-color: var(--line)
@@ -152,7 +137,7 @@
             position: relative;
             flex: 1 1 300px;
             min-width: 120px;
-            height: 44px;
+            height: 40px;
             background: var(--ctl);
             border-radius: 6px;
             /* visible: the selection stands out above and below the strip */

@@ -63,7 +63,11 @@
         VMAX = {ctx: mc, tok: mt, money: mm, dur: md};
         const th = (k, lbl, tip) => `<span class="val${k === 'time' ? ' v-idx' : k === 'dur' ? ' v-dur' : k === 'ctx' ? ' v-ctx' : k === 'tok' ? ' v-tok' : k === 'money' ? ' v-money' : ''} th${sortKey === k ? ' active' + (sortAsc ? ' asc' : '') : ''}" title="${tip}" onclick="setSort('${k}')"><span class="thl">${lbl}</span></span>`;
         const thc = (cls, lbl, tip) => `<span class="thc ${cls}" title="${esc(tip)}">${lbl}</span>`;
-        h += `<div class="thead"><span class="chkcol"></span><span class="hlead"></span>${th('time', tr('tree.th.time'), tr('tree.th.time.tip'))}${thc('grow', tr('tree.th.session'), tr('tree.th.session.tip'))}${thc('thmodel', tr('tree.th.model'), tr('tree.th.model.tip'))}<span class="vals">${th('dur', tr('tree.th.dur'), tr('tree.th.dur.tip'))}${th('ctx', tr('tree.th.ctx'), tr('tree.th.ctx.tip'))}${th('tok', tr('tree.th.spent'), tr('tree.th.spent.tip'))}${th('money', tr('tree.th.money'), tr('tree.th.money.tip'))}</span></div>`;
+        // the column header row is static (it holds the title and the filter menu, which must
+        // survive the 2 s redraw); only its sortable cells are rewritten here
+        setHtml(document.querySelector('#th-idx'), th('time', tr('tree.th.time'), tr('tree.th.time.tip')));
+        setHtml(document.querySelector('#th-model'), thc('thmodel', tr('tree.th.model'), tr('tree.th.model.tip')));
+        setHtml(document.querySelector('#th-vals'), `${th('dur', tr('tree.th.dur'), tr('tree.th.dur.tip'))}${th('ctx', tr('tree.th.ctx'), tr('tree.th.ctx.tip'))}${th('tok', tr('tree.th.spent'), tr('tree.th.spent.tip'))}${th('money', tr('tree.th.money'), tr('tree.th.money.tip'))}`);
         let groups = 0;
         SHOWN = {roots: 0, total: TREE.length};
         SHOWN_IDS = new Set();
@@ -84,12 +88,12 @@
             h += '</ul>';
         }
         if (!groups) h += `<div class="empty">${tr('tree.empty')}</div>`;
-        setHtml(document.querySelector('#tree'), h);
+        setHtml(document.querySelector('#treebody'), h);
         for (const [id, tip] of ACT_TIPS) {
             const el = document.querySelector(`#tree .node[data-id="${CSS.escape(id)}"] > .ttl`);
             if (el && el.title !== tip) el.title = tip;
         }
-        updateFilterCount();
+        updateFilterBtns(); // also the filter-menu count: name, favourites and context filters redraw the tree
         syncGearStats();
         SPAN_TREE = filtered;
         renderSpan(filtered);
