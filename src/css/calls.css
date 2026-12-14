@@ -68,6 +68,15 @@
             letter-spacing: .3px
         }
 
+        .project.wtgroup {
+            padding: 4px 0 2px 22px
+        }
+
+        .wtbr {
+            color: var(--fg);
+            font-weight: 700
+        }
+
         #detail h2 {
             font-size: 15px;
             margin: 0 0 8px

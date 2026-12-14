@@ -65,7 +65,26 @@
         applyCollapsed();
     }
 
+    // TREE_GROUP: the sessions tree grouped by folder, or by git repo then
+    // worktree (several agents working in worktrees of one repo)
+    let TREE_GROUP = 'folder';
+    try { if (localStorage.getItem('treegroup') === 'worktree') TREE_GROUP = 'worktree'; } catch (e) { /* storage unavailable */ }
+
+    function applyGroup() {
+        const b = document.querySelector('#groupbtn');
+        b.textContent = tr(TREE_GROUP === 'worktree' ? 'group.wt' : 'group.folder'); // the current grouping
+        b.title = tr(TREE_GROUP === 'worktree' ? 'group.to.folder' : 'group.to.wt');
+    }
+
+    function toggleGroup() {
+        TREE_GROUP = TREE_GROUP === 'worktree' ? 'folder' : 'worktree';
+        try { localStorage.setItem('treegroup', TREE_GROUP); } catch (e) { /* storage unavailable */ }
+        applyGroup();
+        render();
+    }
+
     function applySimple() {
+        applyGroup();
         applySplit();
         applyCollapsed();
         document.body.classList.toggle('simple', SIMPLE);

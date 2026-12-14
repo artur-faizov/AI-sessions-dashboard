@@ -36,7 +36,9 @@ provider. Subagents are child sessions: their ids also appear as `sub` in the
   instructions; omitted when unknown, not summed into `subtree`),
   `subtree` (token sums over the node and descendants), `bymodel`,
   `beats` ([start,end] ms of each AI call; from `?beats=` on, default the
-  last ~day), `source`. Requests within a second of each other share one
+  last ~day), `source`; roots in a git repo also have `repo` (main
+  worktree's folder), `wt` (their worktree's folder) and `branch` (its
+  current branch, read now, not at session time). Requests within a second of each other share one
   build of the tree, so the data is at most ~1 s behind the providers.
 - `GET /api/session/<id>` — one session, see above.
 - `GET /api/calls/<session id>` — `{calls, segs}`. `calls`: every AI call of

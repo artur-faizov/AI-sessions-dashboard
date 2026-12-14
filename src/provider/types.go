@@ -34,7 +34,12 @@ type SessionNode struct {
 	Subtree  *SubtreeSums            `json:"subtree"`
 	ByModel  map[string]*SubtreeSums `json:"bymodel,omitempty"`
 	Prov     string                  `json:"prov,omitempty"`
-	Source   string                  `json:"source"`
+	// git worktree of Dir (roots only, set by the dashboard): main worktree
+	// folder, this worktree's folder, its branch
+	Repo   string `json:"repo,omitempty"`
+	Wt     string `json:"wt,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Source string `json:"source"`
 }
 
 // Beat is one AI call on the ECG: [request sent, response finished] in ms.

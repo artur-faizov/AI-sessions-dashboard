@@ -96,6 +96,7 @@ func (s *server) mergedTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, er
 	if ok == 0 && len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
+	markWorktrees(out)
 	return out, nil
 }
 
