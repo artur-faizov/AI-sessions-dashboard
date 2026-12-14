@@ -253,6 +253,14 @@
                 display: none
             }
 
+            body.dcollapsed #detailrail {
+                writing-mode: horizontal-tb;
+                flex: 0 0 auto;
+                padding: 6px 12px;
+                border-left: none;
+                border-top: 1px solid var(--line)
+            }
+
             #detail {
                 width: 100%;
                 min-width: 0;

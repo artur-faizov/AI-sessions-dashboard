@@ -47,8 +47,27 @@
         applySplit();
     }
 
+    // DFOLD: the calls pane folded to a strip on the right, per mode;
+    // simple mode starts folded (the tree is the main view there)
+    const DFOLD = {full: false, simple: true};
+    try { Object.assign(DFOLD, JSON.parse(localStorage.getItem('collapsed') || '{}')); } catch (e) { /* bad or no value */ }
+
+    function applyCollapsed() {
+        document.body.classList.toggle('dcollapsed', !!DFOLD[splitMode()]);
+        document.querySelector('#railtxt').textContent = tr('detail.calls');
+        document.querySelector('#detailrail').title = tr('detail.expand');
+        document.querySelectorAll('.dcollapse').forEach(b => b.title = tr('detail.collapse'));
+    }
+
+    function setDetailCollapsed(v) {
+        DFOLD[splitMode()] = v;
+        try { localStorage.setItem('collapsed', JSON.stringify(DFOLD)); } catch (e) { /* storage unavailable */ }
+        applyCollapsed();
+    }
+
     function applySimple() {
         applySplit();
+        applyCollapsed();
         document.body.classList.toggle('simple', SIMPLE);
         const b = document.querySelector('#simplebtn');
         b.textContent = tr(SIMPLE ? 'simple.simple' : 'simple.full'); // the current mode

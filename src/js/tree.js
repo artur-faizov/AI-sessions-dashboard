@@ -184,7 +184,9 @@
         }
     }
 
-    const HUM_IC = {text: 'hum-text', question: 'hum-question', approval: 'hum-approval', image: 'hum-image'};
+    const HUM_IC = {text: 'hum-text', question: 'hum-question', approval: 'hum-approval', image: 'hum-image', agent: 'hum-agent'};
+    // isHuman: hu set by the human (not a message from another agent)
+    const isHuman = hu => !!hu && hu !== 'agent';
 
     function humIcon(kind) {
         return `<svg class="human-ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#${HUM_IC[kind] || 'hum-text'}"/></svg>`;
@@ -203,6 +205,7 @@
             case 'question': return tr('calls.hum.question.tip');
             case 'approval': return tr('calls.hum.approval.tip');
             case 'image': return tr('calls.hum.image.tip');
+            case 'agent': return tr('calls.hum.agent.tip');
             default: return tr('calls.hum.text.tip');
         }
     }

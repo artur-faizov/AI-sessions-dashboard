@@ -23,7 +23,7 @@ tokens spent and estimated cost.
 
 | OS | Download | Or |
 | --- | --- | --- |
-| 🍎 **macOS** (Apple Silicon) | [ai-sessions-dashboard-mac.zip](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-mac.zip) | `brew install --cask artur-faizov/tap/ai-sessions-dashboard` |
+| 🍎 **macOS** (Apple Silicon) | [ai-sessions-dashboard-mac.zip](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-mac.zip) | Homebrew, see below |
 | 🐧 **Ubuntu / Debian** | [amd64 .deb](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard_amd64.deb) · [arm64 .deb](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard_arm64.deb) | |
 | 🪟 **Windows** | [ai-sessions-dashboard-setup.exe](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-setup.exe) | |
 | 🧩 **JetBrains IDE** | [Marketplace plugin](https://plugins.jetbrains.com/plugin/35961-ai-sessions-dashboard) | |
@@ -31,9 +31,22 @@ tokens spent and estimated cost.
 <details>
 <summary><b>🍎 macOS</b></summary>
 
-Unzip and move **AI Sessions Dashboard** to Applications, or install it with Homebrew
-(command above). The app isn't notarized yet: on the first launch right-click it →
-*Open* → *Open* (only once; Homebrew skips this step).
+**Download:** unzip [ai-sessions-dashboard-mac.zip](https://github.com/artur-faizov/AI-sessions-dashboard/releases/latest/download/ai-sessions-dashboard-mac.zip)
+and move **AI Sessions Dashboard** to Applications. The app isn't notarized yet: on the
+first launch right-click it → *Open* → *Open* (only once).
+
+**Homebrew** (no *Open* step; the cask and formula live in this repo):
+
+```bash
+brew tap artur-faizov/ai-sessions-dashboard https://github.com/artur-faizov/AI-sessions-dashboard
+brew trust artur-faizov/ai-sessions-dashboard   # Homebrew asks this for taps outside homebrew/*
+brew install --cask ai-sessions-dashboard   # the app (Dock, Spotlight)
+# or the command-line binary only:
+brew install ai-sessions-dashboard && ai-sessions-dashboard
+```
+
+Then start **AI Sessions Dashboard** from Applications or Spotlight; it opens in your
+browser. It updates itself (**⬆ update** in the header); `brew upgrade` works too.
 
 </details>
 

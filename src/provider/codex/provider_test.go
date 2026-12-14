@@ -640,3 +640,44 @@ func TestRequestStartClamped(t *testing.T) {
 		t.Fatalf("fork calls %+v", calls)
 	}
 }
+
+// A thread another thread created (Codex TUI create_thread) has no user
+// message: its prompt and parent come in a <codex_delegation> tool output.
+func TestDelegatedThreadTitleAndParent(t *testing.T) {
+	deleg := func(name, input string, ts int64) string {
+		out := "<codex_delegation>\n  <source_thread_id>boss</source_thread_id>\n  <input>" + input + "</input>\n</codex_delegation>"
+		p := map[string]any{"type": "function_call_output", "name": name, "namespace": "codex_tui", "output": out}
+		return row("response_item", p, ts)
+	}
+	p := makeProvider(t, map[string]string{
+		"sessions/boss.jsonl": meta("boss", "") + user("Plan the release"),
+		"sessions/worker.jsonl": meta("worker", "") + user("# AGENTS.md instructions for /x\n<INSTRUCTIONS>rules</INSTRUCTIONS>") +
+			deleg("create_thread", "Continue the setup from handoff.md\nmore lines", 1100) + assistant("ok") +
+			deleg("send_message_to_thread", "Second message", 1300),
+		// started by the user, later messaged by boss: stays a root
+		"sessions/solo.jsonl": meta("solo", "") + user("My own task") + assistant("ok") +
+			deleg("send_message_to_thread", "FYI from boss", 1300),
+	})
+	tree, err := p.BuildTree(1400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := map[string]*provider.SessionNode{}
+	for _, n := range tree {
+		roots[n.ID] = n
+	}
+	if len(tree) != 2 || roots["boss"] == nil || roots["solo"] == nil || len(roots["boss"].Children) != 1 {
+		t.Fatalf("want roots boss (one child) and solo, got %d roots", len(tree))
+	}
+	if roots["solo"].Title != "My own task" || roots["solo"].Agent != nil {
+		t.Errorf("solo = %q agent %q", roots["solo"].Title, roots["solo"].Agent)
+	}
+	w := roots["boss"].Children[0]
+	if w.ID != "worker" || w.Title != "Continue the setup from handoff.md" {
+		t.Errorf("child = %s %q", w.ID, w.Title)
+	}
+	prompts, _ := p.SessionPrompt("worker")
+	if len(prompts) == 0 || !strings.HasPrefix(prompts[0], "Continue the setup") {
+		t.Errorf("prompts = %#v", prompts)
+	}
+}

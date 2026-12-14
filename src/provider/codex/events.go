@@ -213,7 +213,51 @@ func (s *session) responseItem(p *payload, t int64) {
 	case "function_call", "custom_tool_call":
 		s.toolCall(p, t)
 	case "function_call_output", "custom_tool_call_output":
+		if src, input, ok := delegation(p); ok {
+			s.delegated(p.Name == "create_thread", src, input, t)
+			return
+		}
 		s.toolOutput(p.CallID, decodeValue(p.Output), t)
+	}
+}
+
+// delegation reads the message another thread sent this one (Codex TUI
+// create_thread / send_message_to_thread): it arrives as a call-less tool
+// output "<codex_delegation><source_thread_id>…<input>…" instead of a user
+// message.
+func delegation(p *payload) (src, input string, ok bool) {
+	if p.CallID != "" || p.Namespace != "codex_tui" {
+		return "", "", false
+	}
+	var out string
+	if json.Unmarshal(p.Output, &out) != nil || !strings.HasPrefix(strings.TrimSpace(out), "<codex_delegation>") {
+		return "", "", false
+	}
+	return between(out, "<source_thread_id>", "</source_thread_id>"), between(out, "<input>", "</input>"), true
+}
+
+func between(s, open, close string) string {
+	i := strings.Index(s, open)
+	if i < 0 {
+		return ""
+	}
+	s = s[i+len(open):]
+	if j := strings.LastIndex(s, close); j >= 0 {
+		s = s[:j]
+	}
+	return strings.TrimSpace(s)
+}
+
+// delegated: the thread that created this one is its parent (when the meta
+// names none; a later send_message_to_thread from any thread is not), and
+// each message is a prompt from an agent (TrigAgent).
+func (s *session) delegated(created bool, src, input string, t int64) {
+	if created && s.parent == "" && src != "" && src != s.id {
+		s.parent = src
+	}
+	if input != "" {
+		s.message("user", input, false, "delegation", t)
+		s.hu = provider.TrigAgent
 	}
 }
 
@@ -390,6 +434,7 @@ func (s *session) message(role, text string, image bool, source string, t int64)
 		s.hu = provider.TrigImage
 	}
 }
+
 // dropResponse forgets the response in flight, if any, as emit does once it
 // records it. Its tools stay known (their segments have no call).
 func (s *session) dropResponse() {

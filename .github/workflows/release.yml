@@ -1,17 +1,25 @@
 # On a v* tag: test, cross-compile every target, build the JetBrains IDE plugin zip
 # (with those binaries in its bin/), the Linux .deb packages and the Windows installer,
 # publish them all as a GitHub Release, then add the macOS .app zip (mac-app job).
+# macOS runners are sometimes never acquired: run this by hand with the tag to
+# add the missing .app zip to that release (only the mac-app job runs then).
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing release tag (v1.2.3) to add the macOS .app zip to"
+        required: true
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +33,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Versions match the tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qx "var Version = \"$v\"" src/dashboard/run.go || { echo "run.go Version != $v"; exit 1; }
+          grep -qx "pluginVersion=$v" idea-plugin/gradle.properties || { echo "pluginVersion != $v"; exit 1; }
       - run: go vet ./...
       - run: make test
       - run: make build-all
@@ -45,23 +58,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+          # grouped downloads first; GitHub's generated changelog follows them
+          bash scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
             dist/dashboard-mac-darwin dist/dashboard-lin-x64 dist/dashboard-lin-arm64 dist/dashboard.exe \
             dist/ai-sessions-dashboard_*.deb \
             dist/ai-sessions-dashboard-setup.exe \
             idea-plugin/build/distributions/ai-sessions-dashboard-*.zip
 
-  # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask.
+  # macOS .app (osacompile/codesign need a Mac), zipped for the Homebrew cask (Casks/).
   mac-app:
     needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: VERSION="${GITHUB_REF_NAME#v}" make mac-app-zip
+      - run: VERSION="${TAG#v}" make mac-app-zip
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/ai-sessions-dashboard-mac.zip
+        run: gh release upload "$TAG" dist/ai-sessions-dashboard-mac.zip --clobber
+
+  # Homebrew formula and cask (Formula/, Casks/ in this repo, which is the tap)
+  # → this release, committed to master. Only for the latest release, so a
+  # hand run for an older tag does not downgrade them.
+  brew:
+    needs: mac-app
+    if: ${{ !cancelled() && needs.mac-app.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+      - name: Bump and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --json tagName -q .tagName)
+          [ "$latest" = "$TAG" ] || { echo "$TAG is not the latest release ($latest): skip"; exit 0; }
+          bash scripts/brew-bump.sh "$TAG"
+          git diff --quiet && { echo "already at $TAG"; exit 0; }
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git commit -am "Homebrew: ai-sessions-dashboard ${TAG#v}"
+          git push origin HEAD:master

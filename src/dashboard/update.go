@@ -36,6 +36,8 @@ const (
 	kindDevelop = "dev"     // go run / -dev: never
 )
 
+const macZip = "ai-sessions-dashboard-mac.zip"
+
 type ghAsset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
@@ -162,9 +164,16 @@ func assetFor(r *ghRelease, kind, goos, goarch string) *ghAsset {
 		}
 		return nil
 	}
+	binName := map[string]string{"darwin/arm64": "dashboard-mac-darwin", "linux/amd64": "dashboard-lin-x64",
+		"linux/arm64": "dashboard-lin-arm64", "windows/amd64": "dashboard.exe"}[goos+"/"+goarch]
 	switch kind {
 	case kindMacApp:
-		return match(func(n string) bool { return n == "ai-sessions-dashboard-mac.zip" })
+		if a := match(func(n string) bool { return n == macZip }); a != nil {
+			return a
+		}
+		// the .zip is built on a macOS runner that sometimes never starts:
+		// then swap just the binary inside the .app
+		return match(func(n string) bool { return n == binName })
 	case kindDeb:
 		a := "amd64"
 		if goarch == "arm64" {
@@ -174,9 +183,7 @@ func assetFor(r *ghRelease, kind, goos, goarch string) *ghAsset {
 	case kindWinApp:
 		return match(func(n string) bool { return n == "ai-sessions-dashboard-setup.exe" })
 	case kindBinary:
-		name := map[string]string{"darwin/arm64": "dashboard-mac-darwin", "linux/amd64": "dashboard-lin-x64",
-			"linux/arm64": "dashboard-lin-arm64", "windows/amd64": "dashboard.exe"}[goos+"/"+goarch]
-		return match(func(n string) bool { return n == name })
+		return match(func(n string) bool { return n == binName })
 	}
 	return nil
 }
@@ -237,7 +244,7 @@ func (s *server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	if p, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = p
 	}
-	restart, err := installUpdate(info.Kind, exe, asset.URL)
+	restart, err := installUpdate(info.Kind, exe, asset.Name, asset.URL, info.Latest)
 	if err != nil {
 		done()
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
@@ -295,7 +302,7 @@ func restartEnv() []string {
 }
 
 // installUpdate puts the new version in place and returns how to restart.
-func installUpdate(kind, exe, url string) (func(), error) {
+func installUpdate(kind, exe, asset, url, version string) (func(), error) {
 	name := map[string]string{
 		kindMacApp: "app.zip",
 		kindBinary: filepath.Base(exe),
@@ -316,6 +323,12 @@ func installUpdate(kind, exe, url string) (func(), error) {
 	switch kind {
 	case kindMacApp:
 		app := strings.TrimSuffix(exe, "/Contents/Resources/dashboard")
+		if asset != macZip {
+			if err := replaceMacBinary(p, exe, app, version); err != nil {
+				return nil, err
+			}
+			break
+		}
 		if err := replaceMacApp(p, app, tmp); err != nil {
 			return nil, err
 		}
@@ -397,6 +410,28 @@ func moveFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// replaceMacBinary puts a bare dashboard binary into the existing .app, sets
+// its version and signs the bundle again (ad hoc, as macos-app.sh does: the
+// new file breaks the old signature).
+func replaceMacBinary(newPath, exe, app, version string) error {
+	if err := replaceBinary(newPath, exe); err != nil {
+		return err
+	}
+	if version != "" {
+		plist := filepath.Join(app, "Contents", "Info.plist")
+		for _, k := range []string{"CFBundleShortVersionString", "CFBundleVersion"} {
+			exec.Command("plutil", "-replace", k, "-string", version, plist).Run()
+		}
+	}
+	// not fatal (macos-app.sh ignores it too): the new binary is already in
+	// place and runs without the bundle seal, so still restart into it
+	if out, err := exec.Command("codesign", "--force", "--deep", "-s", "-", app).CombinedOutput(); err != nil {
+		fmt.Printf("update: codesign %s: %v: %s\n", app, err, lastLine(string(out)))
+	}
+	exec.Command("xattr", "-dr", "com.apple.quarantine", app).Run()
+	return nil
 }
 
 // replaceMacApp unpacks the new .app next to the old one and swaps them.
