@@ -425,8 +425,10 @@ func replaceMacBinary(newPath, exe, app, version string) error {
 			exec.Command("plutil", "-replace", k, "-string", version, plist).Run()
 		}
 	}
+	// not fatal (macos-app.sh ignores it too): the new binary is already in
+	// place and runs without the bundle seal, so still restart into it
 	if out, err := exec.Command("codesign", "--force", "--deep", "-s", "-", app).CombinedOutput(); err != nil {
-		return fmt.Errorf("codesign: %v: %s", err, lastLine(string(out)))
+		fmt.Printf("update: codesign %s: %v: %s\n", app, err, lastLine(string(out)))
 	}
 	exec.Command("xattr", "-dr", "com.apple.quarantine", app).Run()
 	return nil

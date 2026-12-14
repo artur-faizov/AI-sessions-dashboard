@@ -33,6 +33,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Versions match the tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qx "var Version = \"$v\"" src/dashboard/run.go || { echo "run.go Version != $v"; exit 1; }
+          grep -qx "pluginVersion=$v" idea-plugin/gradle.properties || { echo "pluginVersion != $v"; exit 1; }
       - run: go vet ./...
       - run: make test
       - run: make build-all
