@@ -98,9 +98,10 @@
     </div>
     <div id="splitter" title="Drag to resize · double-click to reset"></div>
     <div id="detail">
-        <div class="sect callshead"><span class="callstitle">AI CALLS IN SESSION</span></div>
+        <div class="sect callshead"><span class="callstitle">AI CALLS IN SESSION</span><button type="button" class="fbtn dcollapse" onclick="setDetailCollapsed(true)">›</button></div>
         <div class="empty" id="detailempty">Select a session…</div>
     </div>
+    <button type="button" id="detailrail" onclick="setDetailCollapsed(false)"><span class="railarrow">‹</span><span id="railtxt">AI CALLS IN SESSION</span></button>
 </main>
 <div class="ovl" id="expdlg" hidden>
     <div class="ovl-bg" onclick="expClose()"></div>

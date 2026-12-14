@@ -1,6 +1,10 @@
     // contents: detail pane: pick a session, load its calls/turns, selection, URL hash, reveal in tree
+    function collapseBtnHtml() {
+        return `<button type="button" class="fbtn dcollapse" onclick="setDetailCollapsed(true)" title="${tr('detail.collapse')}">›</button>`;
+    }
+
     function emptyDetailHtml() {
-        return `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')}</span></div><div class="empty" id="detailempty">${tr('detail.select')}</div>`;
+        return `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')}</span>${collapseBtnHtml()}</div><div class="empty" id="detailempty">${tr('detail.select')}</div>`;
     }
 
     async function pick(id) {
@@ -8,7 +12,7 @@
         TURNS_ERR = '';
         const s = find(TREE, id);
         if (!s) return;
-        document.querySelector('#detail').innerHTML = `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')} - <span id="dtitle" class="sesname" title="${esc(s.title)}">${esc(SNAME[s.id] || s.title)}</span></span> <button class="fbtn" id="call-fbtn" onclick="openCallFilter()" title="${tr('filter.calls.btn.title')}">${tr('filter.btn')}</button></div>
+        document.querySelector('#detail').innerHTML = `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')} - <span id="dtitle" class="sesname" title="${esc(s.title)}">${esc(SNAME[s.id] || s.title)}</span></span> <span class="dhbtns"><button class="fbtn" id="call-fbtn" onclick="openCallFilter()" title="${tr('filter.calls.btn.title')}">${tr('filter.btn')}</button>${collapseBtnHtml()}</span></div>
   <div id="dscroll"><div id="calls">${tr('loading')}</div></div>`;
         await fillDetail(id);
     }
