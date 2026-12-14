@@ -67,9 +67,11 @@ func (s *SubtreeSums) Add(o SubtreeSums) {
 	s.Cw += o.Cw
 }
 
-// Trig is the kind of human input that triggered an AI call: typed text, an
-// answered question tool, a plan approval, or an attached image. The zero
-// value means the call was not triggered by human input.
+// Trig is the kind of input that triggered an AI call: typed text, an
+// answered question tool, a plan approval, an attached image, or a message
+// from another agent (TrigAgent: it starts an exchange like human input, but
+// is not the human). The zero value means the call was fed by the AI's own
+// work (tool results).
 type Trig string
 
 const (
@@ -78,6 +80,7 @@ const (
 	TrigQuestion Trig = "question"
 	TrigApproval Trig = "approval"
 	TrigImage    Trig = "image"
+	TrigAgent    Trig = "agent"
 )
 
 // CallRec is one AI call in the /api/calls payload. Ask marks a call whose

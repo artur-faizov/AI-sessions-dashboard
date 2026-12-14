@@ -59,7 +59,7 @@
             const [pj, rjOwn] = await Promise.all([get(t.first_mid), t.last_mid === t.first_mid ? null : get(t.last_mid)]);
             if (curTurn !== i) return;
             const rj = rjOwn || pj;
-            let h = `<div class="tblock"><div class="lbl">${t.hu ? humIcon(t.hu) : ''}${tr('turn.you')}</div></div>`;
+            let h = `<div class="tblock"><div class="lbl">${t.hu ? humIcon(t.hu) : ''}${tr(t.hu === 'agent' ? 'turn.agent' : 'turn.you')}</div></div>`;
             h += ((pj && pj.parts) || []).map(p => trigPartHtml(p)).join('') || `<div class="empty">${tr('trig.empty')}</div>`;
             h += `<div class="turnsep"><span class="dvbar"><span class="ai" style="width:100%"></span></span><b>${dur(t.dur)}</b><span>${tr('turn.work', {n: t.n})}</span></div>`;
             h += `<div class="tblock reply"><div class="lbl">${t.ask ? askIcon() : ''}${tr('turn.ai')}</div></div>`;
@@ -124,7 +124,7 @@
             const w = waitSpan(calls, r.n - 1);
             const wr = w && chrono && segIsOpen(calls[r.n - 2].mid) && segShown(w) ? waitRow(r.n - 1, w, segMax) : '';
             if (!rev) rows += wr;
-            const cls = r.ask ? 'ask' : r.hu ? 'hum' : hotLevel(r.ctx, HOT.warn, HOT.crit);
+            const cls = r.ask ? 'ask' : isHuman(r.hu) ? 'hum' : hotLevel(r.ctx, HOT.warn, HOT.crit);
             const tip = [r.hu ? humTip(r.hu) : '', r.ask ? tr('calls.ask.tip') : ''].filter(Boolean).join('\n');
             const ks = kids[r.mid] || [], open = segIsOpen(r.mid);
             rows += `<tr data-mid="${esc(r.mid)}" data-go="c:${esc(r.mid)}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${tip}"` : ''} onclick="callPick('${esc(r.mid)}')">
@@ -241,7 +241,7 @@
     // call's end to its own start, when the human triggered it; else null.
     function waitSpan(calls, i) {
         const c = calls[i];
-        if (!c || !c.hu || i < 1 || callEnd(c) <= 0) return null;
+        if (!c || !isHuman(c.hu) || i < 1 || callEnd(c) <= 0) return null;
         const start = callEnd(calls[i - 1]), end = callEnd(c) - (c.dur || 0);
         return end > start ? {kind: 'human', start, end} : null;
     }

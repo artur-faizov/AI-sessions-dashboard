@@ -250,14 +250,14 @@ func between(s, open, close string) string {
 
 // delegated: the thread that created this one is its parent (when the meta
 // names none; a later send_message_to_thread from any thread is not), and
-// each message is a prompt — from an agent, so no human icon.
+// each message is a prompt from an agent (TrigAgent).
 func (s *session) delegated(created bool, src, input string, t int64) {
 	if created && s.parent == "" && src != "" && src != s.id {
 		s.parent = src
 	}
 	if input != "" {
 		s.message("user", input, false, "delegation", t)
-		s.hu = provider.TrigNone
+		s.hu = provider.TrigAgent
 	}
 }
 
