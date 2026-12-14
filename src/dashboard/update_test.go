@@ -54,6 +54,11 @@ func TestAssetFor(t *testing.T) {
 			t.Errorf("assetFor(%s %s/%s) = %v, want %s", c.kind, c.goos, c.goarch, a, c.want)
 		}
 	}
+	// no .zip in the release (the macOS job did not run): the bare binary
+	noZip := &ghRelease{Assets: []ghAsset{{Name: "dashboard-mac-darwin"}, {Name: "dashboard-lin-x64"}}}
+	if a := assetFor(noZip, kindMacApp, "darwin", "arm64"); a == nil || a.Name != "dashboard-mac-darwin" {
+		t.Errorf("mac app without zip: %v, want dashboard-mac-darwin", a)
+	}
 	if a := assetFor(r, kindBrew, "darwin", "arm64"); a != nil {
 		t.Errorf("brew must not get an asset: %v", a)
 	}
