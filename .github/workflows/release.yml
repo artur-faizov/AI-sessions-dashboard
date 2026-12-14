@@ -53,7 +53,9 @@ jobs:
           make windows-installer VERSION="${GITHUB_REF_NAME#v}"
       - name: Build IDE plugin
         working-directory: idea-plugin
-        run: ./gradlew buildPlugin --no-daemon
+        # one retry: a failed download (Gradle, the IDE platform) killed the 3.5.0
+        # build in 17 s; a real build error fails the second run too
+        run: ./gradlew buildPlugin --no-daemon || ./gradlew buildPlugin --no-daemon
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
