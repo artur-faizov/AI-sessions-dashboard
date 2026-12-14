@@ -24,6 +24,7 @@
     <ul>
       <li>macOS app: Update works even when a release has no .app zip (the binary inside the app is replaced)</li>
       <li>Release notes group the downloads: installers, IDE plugin, standalone binaries, source</li>
+      <li>Codex: a thread started by another thread (create_thread) gets its prompt as the title and sits under that thread in the tree</li>
     </ul>
     <p><b>3.4.11</b></p>
     <ul>

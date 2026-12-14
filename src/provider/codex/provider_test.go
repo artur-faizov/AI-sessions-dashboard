@@ -640,3 +640,34 @@ func TestRequestStartClamped(t *testing.T) {
 		t.Fatalf("fork calls %+v", calls)
 	}
 }
+
+// A thread another thread created (Codex TUI create_thread) has no user
+// message: its prompt and parent come in a <codex_delegation> tool output.
+func TestDelegatedThreadTitleAndParent(t *testing.T) {
+	deleg := func(name, input string, ts int64) string {
+		out := "<codex_delegation>\n  <source_thread_id>boss</source_thread_id>\n  <input>" + input + "</input>\n</codex_delegation>"
+		p := map[string]any{"type": "function_call_output", "name": name, "namespace": "codex_tui", "output": out}
+		return row("response_item", p, ts)
+	}
+	p := makeProvider(t, map[string]string{
+		"sessions/boss.jsonl": meta("boss", "") + user("Plan the release"),
+		"sessions/worker.jsonl": meta("worker", "") + user("# AGENTS.md instructions for /x\n<INSTRUCTIONS>rules</INSTRUCTIONS>") +
+			deleg("create_thread", "Continue the setup from handoff.md\nmore lines", 1100) + assistant("ok") +
+			deleg("send_message_to_thread", "Second message", 1300),
+	})
+	tree, err := p.BuildTree(1400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 1 || tree[0].ID != "boss" || len(tree[0].Children) != 1 {
+		t.Fatalf("want boss with one child, got %d roots", len(tree))
+	}
+	w := tree[0].Children[0]
+	if w.ID != "worker" || w.Title != "Continue the setup from handoff.md" {
+		t.Errorf("child = %s %q", w.ID, w.Title)
+	}
+	prompts, _ := p.SessionPrompt("worker")
+	if len(prompts) == 0 || !strings.HasPrefix(prompts[0], "Continue the setup") {
+		t.Errorf("prompts = %#v", prompts)
+	}
+}
