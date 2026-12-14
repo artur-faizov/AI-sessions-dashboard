@@ -33,6 +33,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.util.concurrency.AppExecutorUtil;
+import com.intellij.ui.scale.JBUIScale;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import org.jetbrains.annotations.NotNull;
@@ -877,12 +878,12 @@ final class SessionsPanel extends JPanel implements Disposable {
     private static void frame(Graphics2D g, int w, int h, boolean selected, boolean hovered) {
         if (selected) {
             g.setColor(SEL);
-            g.setStroke(new BasicStroke(JBUI.scale(2f)));
+            g.setStroke(new BasicStroke(JBUIScale.scale(2f)));
             int o = JBUI.scale(1);
             g.drawRoundRect(o, o, w - 2 * o - 1, h - 2 * o - 1, JBUI.scale(6), JBUI.scale(6));
         } else if (hovered) {
             g.setColor(HOVER);
-            g.setStroke(new BasicStroke(JBUI.scale(1f)));
+            g.setStroke(new BasicStroke(JBUIScale.scale(1f)));
             g.drawRoundRect(0, 0, w - 1, h - 1, JBUI.scale(6), JBUI.scale(6));
         }
     }
@@ -1177,7 +1178,7 @@ final class SessionsPanel extends JPanel implements Disposable {
             g.setColor(new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 46));
             g.fillRect(a, 0, Math.max(2, b - a), h);
             g.setColor(new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 204));
-            g.setStroke(new BasicStroke(JBUI.scale(1.5f)));
+            g.setStroke(new BasicStroke(JBUIScale.scale(1.5f)));
             g.drawRect(a, 0, Math.max(2, b - a) - 1, h - 1);
             g.dispose();
         }

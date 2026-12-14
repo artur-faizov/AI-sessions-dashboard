@@ -12,7 +12,6 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.openapi.util.Disposer;
-import com.intellij.idea.AppMode;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
@@ -26,7 +25,10 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import java.awt.BorderLayout;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletionException;
 
 /**
@@ -41,7 +43,7 @@ public final class DashboardToolWindowFactory implements ToolWindowFactory, Dumb
         // controls and cannot show custom-painted ones, so the native tab would be blank
         // there. Show only the web dashboard (JCEF is forwarded); the hidden panel still
         // polls the server for the IDE notifications.
-        boolean remote = AppMode.isRemoteDevHost();
+        boolean remote = remoteDevHost();
         SessionsPanel sessions = new SessionsPanel(project);
         if (remote) {
             Disposer.register(toolWindow.getDisposable(), sessions);
@@ -96,6 +98,27 @@ public final class DashboardToolWindowFactory implements ToolWindowFactory, Dumb
                         sessions.failed("Dashboard failed to start: " + cause.getMessage());
                     }
                 }, ModalityState.any()));
+    }
+
+    // The IDE's start commands that run it as a Remote Development / split-mode backend
+    // (what the internal AppMode.isRemoteDevHost() checks; there is no public API for it).
+    private static final Set<String> REMOTE_HOST_COMMANDS = Set.of(
+            "serverMode", "splitMode", "cwmHost", "cwmHostNoLobby", "remoteDevHost", "ijLightHost", "rdserver-headless");
+
+    /** Whether this IDE runs as a Remote Development backend, judged by its start arguments. */
+    static boolean remoteDevHost() {
+        List<String> args = new ArrayList<>();
+        try {
+            ProcessHandle.current().info().arguments().ifPresent(a -> args.addAll(Arrays.asList(a)));
+        } catch (RuntimeException ignored) {
+            // not available on this OS: fall back to sun.java.command
+        }
+        String command = System.getProperty("sun.java.command");
+        if (command != null) args.addAll(Arrays.asList(command.split(" ")));
+        for (String a : args) {
+            if (REMOTE_HOST_COMMANDS.contains(a)) return true;
+        }
+        return false;
     }
 
     private static final class DashboardPanel extends JPanel implements Disposable {
