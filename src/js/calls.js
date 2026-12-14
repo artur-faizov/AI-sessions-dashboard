@@ -47,6 +47,7 @@
         m.hidden = false;
         document.querySelector('#cnav-prev').classList.add('disabled');
         document.querySelector('#cnav-next').classList.add('disabled');
+        setPopLink('#modal-link', 'turn', t.k);
         document.querySelector('#modal-head').innerHTML = `<span>${tr('turn.head', {k: t.k, total: TURNS.length, dur: dur(t.dur), n: t.n, ctxin: fmt(t.ctx_in || 0), ctx: fmt(t.ctx)})}</span><button id="modal-close" onclick="modalClose()">✕</button>`;
         const body = document.querySelector('#modal-body');
         body.innerHTML = tr('loading');
@@ -165,6 +166,7 @@
     function refreshCalls() {
         const el = document.querySelector('#calls');
         if (setHtml(el, callsTable(CALLS))) pinChart();
+        syncStartBtn();
     }
 
     // setCallSort cycles a calls column: descending, ascending, chronological.

@@ -151,6 +151,10 @@
     }
 
     function callsCharts(calls) {
+        if (!CHARTS_ON) {
+            TILE_IN_CHART = false;
+            return '';
+        }
         const spans = chartSpans(calls, SEGS);
         const kids = TREE_SPANS && TREE_SPANS.id === sel ? TREE_SPANS.spans : null;
         const chart = durChart(spans);

@@ -246,7 +246,7 @@ test('db_not_found on /api/tree renders a localized empty state and refreshes db
         '/api/tree': {error: 'db_not_found'},
     }});
     await settle();
-    assert.ok(ctx.els.get('#tree').innerHTML.includes('db.notfound'),
+    assert.ok(ctx.els.get('#treebody').innerHTML.includes('db.notfound'),
         'tree area shows the db-not-found empty state');
     assert.equal(ctx.els.get('#statrows').textContent, 'stats.rows',
         'stats area shows an empty state');

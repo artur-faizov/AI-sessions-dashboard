@@ -60,7 +60,7 @@ test('tree row shows total(own) for nodes with subagents, and refresh re-renders
     await ctx.load();
     await settle();
     const totalOwn = html => html.match(/<b>([^<]+)<\/b><span class="own-part">\(([^<]+)\)<\/span>/);
-    const before = totalOwn(ctx.document.querySelector('#tree').innerHTML);
+    const before = totalOwn(ctx.document.querySelector('#treebody').innerHTML);
     assert.ok(before, 'spent cell must show both subtree total and own tokens');
     assert.deepEqual([before[1], before[2]], ['1.5k', '1.0k'], 'parent shows exact subtree total and own tokens');
 
@@ -68,7 +68,7 @@ test('tree row shows total(own) for nodes with subagents, and refresh re-renders
     await ctx.load();
     await settle();
 
-    const after = totalOwn(ctx.document.querySelector('#tree').innerHTML);
+    const after = totalOwn(ctx.document.querySelector('#treebody').innerHTML);
     assert.ok(after, 'refreshed spent cell must retain total(own) format');
     assert.deepEqual([after[1], after[2]], ['4.7k', '4.2k'], 'refresh updates exact subtree total and own tokens');
 });
@@ -83,25 +83,6 @@ test('per-model totals count nested subagents once', async () => {
     await ctx.load();
     await settle();
     assert.equal(ctx.modelTotals().get('m1').in, 555);
-});
-
-test('refresh updates the selected session title in the detail heading', async () => {
-    const ctx = boot({
-        '/api/tree': [sess()],
-        '/api/calls/s1': {calls: [call({mid: 'm1', ctx: 111})]},
-    });
-    await settle();
-    await ctx.pick('s1');
-    await settle();
-    // The minimal DOM stub does not parse #detail.innerHTML into child elements.
-    // Seed the generated heading node so the real refresh update can target it.
-    ctx.document.querySelector('#dtitle').textContent = 'fix session';
-
-    ctx.routes.set('/api/tree', [sess({title: 'renamed session'})]);
-    await ctx.load();
-    await settle();
-
-    assert.equal(ctx.document.querySelector('#dtitle').textContent, 'renamed session');
 });
 
 test('refresh does not fetch detail calls when no session is selected', async () => {
@@ -125,7 +106,7 @@ test('tree hearts: active sessions get an ECG even when old; stale inactive sess
         ],
     });
     await settle();
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.equal((tree.match(/<svg class="ttlbg"/g) || []).length, 2, 'one background ecg per active session');
     assert.ok(!/class="ecg (xl|lg)"/.test(tree), 'no size variants');
 });
@@ -138,7 +119,7 @@ test('agent badge column is gone for every agent', async () => {
         ],
     });
     await settle();
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.ok(!tree.includes('badge agent'), 'no agent badge rendered');
 });
 
@@ -148,7 +129,7 @@ test('favourite star only on roots, filled when marked', async () => {
     });
     await settle();
     vm.runInNewContext("CHK.marked.add('r1'); render();", ctx);
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.equal((tree.match(/class="star/g) || []).length, 1, 'subagent has no star');
     assert.ok(/class="star on"[^>]*>★</.test(tree), 'marked root shows filled star');
 });
@@ -159,7 +140,7 @@ test('favourites filter shows subagents spawned after the root was starred', asy
     });
     await settle();
     vm.runInNewContext("CHK.marked.add('r1'); CHK.only = true; render();", ctx);
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.ok(tree.includes('data-id="k1"'), 'new subagent of a favourite is visible');
     assert.ok(tree.includes('data-id="g1"'), 'nested new subagent is visible');
     assert.ok(!tree.includes('data-id="r2"'), 'non-favourite root is dropped');
@@ -171,7 +152,7 @@ test('active sessions render an ECG sparkline across the heart', async () => {
         '/api/tree': [sess({id: 'beat', active: true, updated: now, beats: [[now - 600000, now - 590000], [now - 120000, 0]]})],
     });
     await settle();
-    const tree = ctx.els.get('#tree').innerHTML;
+    const tree = ctx.els.get('#treebody').innerHTML;
     assert.ok(/<svg class="ttlbg"/.test(tree), 'active session renders a background ECG svg');
     assert.ok(/<path class="trace" d="M[^"]+"/.test(tree), 'sparkline trace path rendered');
 });
@@ -249,7 +230,7 @@ test('a stopped server is reported, and the report clears when it answers again'
     await ctx.load(); // must not throw: the timer calls it
     assert.equal(badge.hidden, false, 'unreachable server shows the badge');
     assert.ok(badge.textContent.includes('offline'));
-    assert.ok(ctx.els.get('#tree').innerHTML.includes('data-id="s1"'), 'last known tree stays');
+    assert.ok(ctx.els.get('#treebody').innerHTML.includes('data-id="s1"'), 'last known tree stays');
 
     vm.runInNewContext('fetch = async () => ({ok: false, status: 502, json: async () => { throw new SyntaxError("x"); }})', ctx);
     await ctx.load();
@@ -319,7 +300,7 @@ test('cancelling a rename re-renders the tree it emptied', async () => {
     await ctx.pick('s1');
     await settle();
     ctx.render();
-    const tree = ctx.els.get('#tree');
+    const tree = ctx.els.get('#treebody');
     const writes = tree.writes;
     let inp = null;
     const ttl = {querySelector: () => null, textContent: 'fix session', appendChild: e => { inp = e; }};
@@ -437,6 +418,7 @@ test('live spans get table rows that grow on refresh, despite SEG_MIN', async ()
     const tree = [sess({active: true, children: [sess({id: 'c1', parent: 's1', active: true}), sess({id: 'c2', parent: 's1', active: true})]})];
     const ctx = boot({'/api/tree': tree, '/api/prompt/s1': {texts: []}, '/api/calls/s1': {calls, segs: segs(t0 + 15500)}});
     await settle();
+    vm.runInContext('CHARTS_ON = true;', ctx); // the chart boxes point to their rows
     await ctx.pick('s1');
     await settle();
     const d = ms => vm.runInContext(`dur(${ms})`, ctx);
@@ -508,4 +490,24 @@ test('simple mode: the last exchange does not grow on a human wait or past a new
     await ctx.refreshDetail();
     h = ctx.els.get('#calls').innerHTML;
     assert.ok(!h.includes('dvbar run') && h.includes(d(4000)), 'the work of a newer exchange does not stretch the previous one');
+});
+
+// A popup link (#session=<id>&call=<mid>, &context=, &turn=, &span=) opens its
+// popup once the session's calls are in.
+test('a popup link names one item and opens its popup when the session loads', async () => {
+    const ctx = boot({
+        '/api/tree': [sess()],
+        '/api/calls/s1': {calls: [call({mid: 'm1', ctx: 111}), call({mid: 'm2', ctx: 222})]},
+        '/api/trigger/m2': {case: 'user', parts: [], reply: ''},
+    });
+    await settle();
+    assert.equal(vm.runInContext("JSON.stringify(parseHashPop('#session=a&context=claude%3Ax'))", ctx), '{"kind":"context","val":"claude:x"}');
+    assert.equal(vm.runInContext("parseHashPop('#session=a')", ctx), null);
+    vm.runInContext("PENDING_POP = {sid: 's1', kind: 'call', val: 'm2'};", ctx);
+    await ctx.pick('s1');
+    await settle();
+    assert.ok(ctx.fetchLog.includes('/api/trigger/m2'), 'the named call is opened');
+    assert.equal(ctx.els.get('#modal').hidden, false);
+    assert.equal(vm.runInContext('PENDING_POP', ctx), null, 'opened once');
+    assert.equal(vm.runInContext('curCall', ctx), 1);
 });

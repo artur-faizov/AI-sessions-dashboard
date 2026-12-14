@@ -3,6 +3,7 @@
         document.querySelector('#fmodal-head').innerHTML = `<span>${title}</span><span class="fcount" id="fcount"></span><button class="xbtn" onclick="fmodalClose()">✕</button>`;
         document.querySelector('#fmodal-body').innerHTML = bodyHtml;
         document.querySelector('#fmodal').hidden = false;
+        anchorTo(document.querySelector('#fmodal'), document.querySelector('#fmodal-box'), document.querySelector('#call-fbtn'));
         updateFilterCount();
     }
 
@@ -95,12 +96,13 @@
         saveSettings();
     }
 
-    function openTreeFilter() {
+    // fillTreeExtra draws the session filters beyond name / projects / context /
+    // favourites into the right column of the filter menu; it runs when the menu
+    // opens, so the model and provider lists match the current data. The name
+    // is the menu's own field (#namesel), so it is not repeated here.
+    function fillTreeExtra() {
         const f = treeFilter;
-        fmodalKind = 'tree';
-        fmodalOpen(tr('ftree.title'), `
-        <div class="fsect">${tr('fmod.text')}</div>
-        <div class="frow"><span class="finputs"><input type="text" id="ft-text" value="${esc(f.text)}" placeholder="${tr('ftree.text.ph')}" style="width:100%"></span></div>
+        document.querySelector('#ftree-extra').innerHTML = `
         <div class="fsect">${tr('fmod.model')}${ckAllNone('ft-models')}</div>
         ${ckList('ft-models', collectValues(n => modelName(n.model)), f.models)}
         <div class="fsect">${tr('fmod.provider')}${ckAllNone('ft-provs')}</div>
@@ -111,12 +113,8 @@
         ${rangeRow(tr('ftree.spent'), 'ft-spentmin', 'ft-spentmax', f, 'spentMin', 'spentMax')}
         ${durRow(tr('ftree.dur_min'), 'ft-dmin', f.durMin)}
         ${durRow(tr('ftree.dur_max'), 'ft-dmax', f.durMax)}
-        <button class="freset" onclick="resetTreeFilter()">${tr('fmod.reset')}</button>`);
+        <button class="freset" onclick="resetTreeFilter()">${tr('fmod.reset')}</button>`;
         const apply = applyTreeFilter;
-        document.querySelector('#ft-text').addEventListener('input', e => {
-            f.text = e.target.value;
-            apply();
-        });
         bindCk('ft-models', f.models, apply);
         bindCk('ft-provs', f.providers, apply);
         bindNum('ft-nummin', f, 'numMin', apply);
@@ -132,7 +130,7 @@
     function resetTreeFilter() {
         treeFilter = newTreeFilter();
         applyTreeFilter();
-        openTreeFilter();
+        fillTreeExtra();
     }
 
     function applyCallFilter() {
@@ -144,7 +142,10 @@
     function openCallFilter() {
         const f = callFilter;
         fmodalKind = 'call';
-        fmodalOpen(tr('fcall.title'), `
+        const view = segOptsHtml();
+        fmodalOpen(tr('fcall.title'), `${view ? `
+        <div class="fsect">${tr('calls.seg.head')}</div>
+        <div class="fview">${view}</div>` : ''}
         <div class="fsect">${tr('fcall.text')}</div>
         <div class="frow"><span class="finputs"><input type="text" id="fc-text" value="${esc(f.text)}" placeholder="${tr('fcall.text.ph')}" style="width:100%"></span></div>
         <div class="fsect">${tr('fmod.ranges')}</div>

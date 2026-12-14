@@ -4,7 +4,7 @@
     }
 
     function emptyDetailHtml() {
-        return `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')}</span>${collapseBtnHtml()}</div><div class="empty" id="detailempty">${tr('detail.select')}</div>`;
+        return `<div class="empty" id="detailempty">${tr('detail.select')}</div><div class="dside">${collapseBtnHtml()}</div>`;
     }
 
     async function pick(id) {
@@ -12,8 +12,7 @@
         TURNS_ERR = '';
         const s = find(TREE, id);
         if (!s) return;
-        document.querySelector('#detail').innerHTML = `<div class="sect callshead"><span class="callstitle">${tr('detail.calls')} - <span id="dtitle" class="sesname" title="${esc(s.title)}">${esc(SNAME[s.id] || s.title)}</span></span> <span class="dhbtns"><button class="fbtn" id="call-fbtn" onclick="openCallFilter()" title="${tr('filter.calls.btn.title')}">${tr('filter.btn')}</button>${collapseBtnHtml()}</span></div>
-  <div id="dscroll"><div id="calls">${tr('loading')}</div></div>`;
+        document.querySelector('#detail').innerHTML = `<div id="dscroll"><div id="calls">${tr('loading')}</div></div><div class="dside">${collapseBtnHtml()}<button type="button" class="fbtn sidebtn${CHARTS_ON ? ' on' : ''}" id="chartbtn" onclick="chartsToggle()" title="${tr('calls.charts.tip')}"><svg class="ficon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 14.5h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="2" y="8" width="2.6" height="5.5" rx=".5" fill="#5aa9ff"/><rect x="5.2" y="4" width="2.6" height="9.5" rx=".5" fill="#4fb3a3"/><rect x="8.4" y="1.5" width="2.6" height="12" rx=".5" fill="#f08a24"/><rect x="11.6" y="6" width="2.6" height="7.5" rx=".5" fill="#9b7fd9"/></svg></button><button type="button" class="fbtn sidebtn" id="startbtn" onclick="startOpen()" title="${esc(tr('start.tile.tip'))}" hidden><svg class="ficon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 8V1.5A6.5 6.5 0 0 1 14.5 8z" fill="#4fb3a3"/><path d="M8 8h6.5A6.5 6.5 0 0 1 4 13.1z" fill="#9b7fd9"/><path d="M8 8 4 13.1A6.5 6.5 0 0 1 3.4 3.4z" fill="#5aa9ff"/><path d="M8 8 3.4 3.4A6.5 6.5 0 0 1 8 1.5z" fill="#f7768e"/></svg></button><button class="fbtn sidebtn" id="call-fbtn" onclick="openCallFilter()" title="${tr('filter.calls.btn.title')}"></button></div>`;
         await fillDetail(id);
     }
 
@@ -22,11 +21,6 @@
         if (!id) return;
         const s = find(TREE, id);
         if (!s) return;
-        const h2 = document.querySelector('#dtitle');
-        if (h2) {
-            h2.textContent = SNAME[s.id] || s.title;
-            h2.title = s.title;
-        }
         await fillDetail(id);
     }
 
@@ -69,6 +63,7 @@
             loadStartCtx();
             loadTreeSpans(id);
             renderSpan(SPAN_TREE);
+            openPendingPop();
         }
         updateFilterBtns();
     }
@@ -153,7 +148,74 @@
         let id = parseHashSel(location.hash);
         if (id && !find(TREE, id)) id = legacyIds(TREE).get(id) || id; // a link from before the merged view
         if (!id && sel) return clearSel();
+        const pop = parseHashPop(location.hash);
+        PENDING_POP = id && pop ? Object.assign({sid: id}, pop) : null;
         if (id && id !== sel) selectSession(id, {reveal: true, scroll: true});
+        else openPendingPop();
+    }
+
+    // Popup links: a dashboard link may name one item of its session, opened in
+    // a popup — #session=<id>&call=<mid> (an AI call), &context=<mid> (a call's
+    // input context), &turn=<k> (an exchange), &span=<start ms> (a tool run or a
+    // wait). Each such popup shows its link on top, to copy and hand to an AI
+    // (/api/help tells it which endpoints serve each one).
+    const POP_KINDS = ['call', 'context', 'turn', 'span'];
+    let PENDING_POP = null;
+
+    function parseHashPop(hash) {
+        for (const k of POP_KINDS) {
+            const m = new RegExp('(?:^#|&)' + k + '=([^&]*)').exec(hash || '');
+            if (m && m[1]) try { return {kind: k, val: decodeURIComponent(m[1])}; } catch (e) { return null; }
+        }
+        return null;
+    }
+
+    // openPendingPop opens the popup a link named, once its session's data is in
+    function openPendingPop() {
+        const p = PENDING_POP;
+        if (!p || p.sid !== sel) return;
+        let i = -1;
+        if (p.kind === 'call' || p.kind === 'context') i = CALLS.findIndex(c => c.mid === p.val);
+        else if (p.kind === 'turn') i = TURNS_SID === sel ? TURNS.findIndex(t => String(t.k) === p.val) : -1;
+        else if (p.kind === 'span') i = SEGS.findIndex(x => String(x.start) === p.val);
+        if (i < 0) return; // not loaded yet: the next fill tries again
+        PENDING_POP = null;
+        if (p.kind === 'call') showCall(i);
+        else if (p.kind === 'context') ctxCall(i);
+        else if (p.kind === 'turn') showTurn(i);
+        else segDlgShow(SEGS[i], i);
+    }
+
+    function popLink(kind, val) {
+        if (!sel || typeof location === 'undefined') return '';
+        return location.origin + location.pathname + '#session=' + encodeURIComponent(sel) + '&' + kind + '=' + encodeURIComponent(val);
+    }
+
+    // setPopLink fills a popup's link line (el: its selector)
+    function setPopLink(el, kind, val) {
+        const e = document.querySelector(el);
+        if (!e) return;
+        const u = val == null ? '' : popLink(kind, val);
+        e.hidden = !u;
+        e.innerHTML = u ? `<span class="plurl" title="${esc(tr('poplink.tip'))}">${esc(u)}</span><button type="button" class="fbtn plcopy" onclick="copyPopLink(this)">${tr('poplink.copy')}</button>` : '';
+    }
+
+    function copyPopLink(b) {
+        const span = b.parentNode.querySelector('.plurl'), u = span.textContent;
+        const done = () => {
+            b.textContent = tr('poplink.copied');
+            setTimeout(() => { b.textContent = tr('poplink.copy'); }, 1500);
+        };
+        const fallback = () => { // no clipboard API: copy the selected text
+            const r = document.createRange();
+            r.selectNodeContents(span);
+            const s = getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+            try { if (document.execCommand('copy')) done(); } catch (e) { /* the text stays selected */ }
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(done, fallback);
+        else fallback();
     }
 
     window.addEventListener('popstate', applyHashSel);

@@ -43,7 +43,7 @@
             if (j && j.error === 'db_not_found') {
                 TREE = [];
                 computeOrder();
-                setHtml(document.querySelector('#tree'), `<div class="empty">${esc(tr('db.notfound'))}</div>`);
+                setHtml(document.querySelector('#treebody'), `<div class="empty">${esc(tr('db.notfound'))}</div>`);
                 syncGearStats();
                 await refreshDbState();
                 return;

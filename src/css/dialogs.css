@@ -12,6 +12,58 @@
             display: none
         }
 
+        /* a dialog opened from a side-strip button stands next to it (anchorTo),
+           with no dimmed backdrop, like the strip menus; the backdrop still
+           catches the click outside that closes it */
+        #fmodal.anchored, .ovl.anchored, #modal.anchored {
+            display: block
+        }
+
+        #fmodal.anchored[hidden], .ovl.anchored[hidden], #modal.anchored[hidden] {
+            display: none
+        }
+
+        #fmodal.anchored #fmodal-bg, .ovl.anchored .ovl-bg, #modal.anchored #modal-bg {
+            background: transparent
+        }
+
+        #fmodal.anchored #fmodal-box, .ovl.anchored .ovl-box, #modal.anchored #modal-box {
+            position: absolute;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, .45)
+        }
+
+        /* a popup's own link, on top: copy it and hand it to an AI */
+        .poplink {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--ctl);
+            font-size: 12px
+        }
+
+        .poplink[hidden] {
+            display: none
+        }
+
+        .plurl {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-family: ui-monospace, Consolas, monospace;
+            color: var(--dim);
+            user-select: all
+        }
+
+        .plcopy {
+            flex: none;
+            padding: 1px 8px;
+            font-size: 12px
+        }
+
         #fmodal-bg {
             position: absolute;
             inset: 0;
@@ -178,36 +230,6 @@
         }
 
         .freset:hover {
-            color: var(--fg)
-        }
-
-        .callshead {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            margin: 0;
-            padding: 10px 18px 6px;
-            margin: 6px 10px 6px 10px;
-            background: var(--panel);
-            border: 1px solid var(--line);
-            border-radius: 10px;
-            white-space: nowrap
-        }
-
-        .callstitle {
-            font-size: 20px;
-            font-weight: 700;
-            color: var(--fg);
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis
-        }
-
-        .sesname {
-            text-transform: none;
-            letter-spacing: 0;
-            font-size: 13px;
             color: var(--fg)
         }
 

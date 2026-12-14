@@ -163,21 +163,9 @@
         #treepane {
             flex: 1;
             display: flex;
-            flex-direction: column;
+            flex-direction: row;
             min-width: 0;
             min-height: 0
-        }
-
-        .treehead {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px 12px;
-            padding: 10px 18px 6px;
-            margin: 6px 10px 6px 10px;
-            background: var(--panel);
-            border: 1px solid var(--line);
-            border-radius: 10px
         }
 
         .namesel {
@@ -296,24 +284,130 @@
             background: var(--pop-hi)
         }
 
-        /* the session filters sit in the title row, between the title and
-           Export; a narrow pane wraps them instead of overflowing */
-        .treehead #grp-filter {
-            gap: 6px;
-            flex-wrap: wrap;
-            white-space: nowrap;
-            flex: 0 1 auto;
-            min-width: 0;
-            margin: 0
+        /* the tree's title sits in the column-header row
+           (static markup, see tree.js), the same in both modes */
+        .thslot {
+            display: contents
         }
 
-        /* the placeholder says it: no "filter by" in the title row */
-        .treehead #fbymark {
+        /* the same top and height as the calls table header on the right */
+        #thead {
+            box-sizing: border-box;
+            min-height: 36px
+        }
+
+        #th-grow {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0
+        }
+
+        #treetitle {
+            font-size: 15px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .fdd {
+            position: relative;
+            flex: none
+        }
+
+        /* the sessions pane's left strip: filters, highlight, export; its menus open to the right */
+        .tside {
+            flex: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 6px 0;
+            /* the header's surface, so the strips read as controls, not table */
+            background: var(--hdr);
+            border-right: 1px solid var(--hdr-bd)
+        }
+
+        .fddmenu {
+            position: absolute;
+            top: 0;
+            left: calc(100% + 6px);
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-width: 300px;
+            padding: 10px 12px;
+            background: var(--pop);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
+            font-weight: 400;
+            white-space: nowrap
+        }
+
+        /* the title of a strip menu (filters, highlight, AI calls view) */
+        .ddhead {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .5px;
+            color: var(--dim);
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--line)
+        }
+
+        /* the session filter menu: the basic filters on the left, the rest on the right */
+        .fdcols {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start
+        }
+
+        .fdcol {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-width: 240px
+        }
+
+        #ftree-extra {
+            display: block;
+            width: 320px;
+            max-height: calc(100vh - 170px);
+            overflow-y: auto;
+            white-space: normal;
+            padding-left: 16px;
+            border-left: 1px solid var(--line)
+        }
+
+        #ftree-extra > .fsect:first-child {
+            margin-top: 0
+        }
+
+        .fddmenu > .fcount {
+            margin: -4px 0 0
+        }
+
+        .fddmenu[hidden] {
             display: none
         }
 
-        .treehead #expbtn {
-            margin-left: auto
+        .fddmenu .fdrow {
+            display: flex;
+            align-items: center;
+            gap: 8px
+        }
+
+        .fddmenu .namesel {
+            width: 100%;
+            margin: 0
+        }
+
+        /* in the highlight menu every threshold has its own row: no divider before start context */
+        .fddmenu .hlstartbox {
+            padding-left: 0;
+            border-left: none
         }
 
         /* the mode switch must stand out: the same orange with dark text in both
