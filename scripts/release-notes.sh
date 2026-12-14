@@ -14,7 +14,7 @@ cat <<MD
 **Installers** (recommended; the app can update itself)
 | OS | File |
 |---|---|
-| 🍎 macOS (Apple Silicon) | [ai-sessions-dashboard-mac.zip]($d/ai-sessions-dashboard-mac.zip) · or Homebrew: \`brew tap artur-faizov/ai-sessions-dashboard https://github.com/artur-faizov/AI-sessions-dashboard && brew install --cask ai-sessions-dashboard\` |
+| 🍎 macOS (Apple Silicon) | [ai-sessions-dashboard-mac.zip]($d/ai-sessions-dashboard-mac.zip) · or Homebrew: \`brew tap artur-faizov/ai-sessions-dashboard https://github.com/artur-faizov/AI-sessions-dashboard && brew trust artur-faizov/ai-sessions-dashboard && brew install --cask ai-sessions-dashboard\` |
 | 🪟 Windows | [ai-sessions-dashboard-setup.exe]($d/ai-sessions-dashboard-setup.exe) |
 | 🐧 Linux (Debian/Ubuntu) | [amd64 .deb]($d/ai-sessions-dashboard_amd64.deb) · [arm64 .deb]($d/ai-sessions-dashboard_arm64.deb) |
 

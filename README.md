@@ -39,6 +39,7 @@ first launch right-click it → *Open* → *Open* (only once).
 
 ```bash
 brew tap artur-faizov/ai-sessions-dashboard https://github.com/artur-faizov/AI-sessions-dashboard
+brew trust artur-faizov/ai-sessions-dashboard   # Homebrew asks this for taps outside homebrew/*
 brew install --cask ai-sessions-dashboard   # the app (Dock, Spotlight)
 # or the command-line binary only:
 brew install ai-sessions-dashboard && ai-sessions-dashboard

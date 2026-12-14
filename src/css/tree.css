@@ -206,20 +206,13 @@
             gap: 10px;
             padding: 12px 0;
             writing-mode: vertical-rl;
-            background: var(--panel);
             border: none;
             border-left: 1px solid var(--line);
-            color: var(--fg);
             font: inherit;
             font-size: 12px;
             font-weight: 700;
             letter-spacing: .5px;
             cursor: pointer
-        }
-
-        body.dcollapsed #detailrail:hover {
-            background: var(--ctl);
-            color: var(--acc)
         }
 
         .railarrow {
