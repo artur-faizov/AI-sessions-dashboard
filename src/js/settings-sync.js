@@ -6,7 +6,7 @@
     // <script id="aisd-settings">; this file runs before any other page script and
     // copies it into localStorage, so the code after it reads settings as before.
     (function () {
-        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang', 'theme', 'simple', 'split'];
+        const SYNC_KEYS = ['ttree-settings', 'alerts', 'alerts.attn', 'aisd.updcheck', 'db.off', 'export.dir', 'lang', 'theme', 'simple', 'split', 'collapsed'];
         const synced = k => SYNC_KEYS.includes(k) || k.startsWith('db.path');
         let ls, srv;
         try { ls = window.localStorage; ls.length; } catch (e) { return; }

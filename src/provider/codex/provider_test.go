@@ -654,15 +654,25 @@ func TestDelegatedThreadTitleAndParent(t *testing.T) {
 		"sessions/worker.jsonl": meta("worker", "") + user("# AGENTS.md instructions for /x\n<INSTRUCTIONS>rules</INSTRUCTIONS>") +
 			deleg("create_thread", "Continue the setup from handoff.md\nmore lines", 1100) + assistant("ok") +
 			deleg("send_message_to_thread", "Second message", 1300),
+		// started by the user, later messaged by boss: stays a root
+		"sessions/solo.jsonl": meta("solo", "") + user("My own task") + assistant("ok") +
+			deleg("send_message_to_thread", "FYI from boss", 1300),
 	})
 	tree, err := p.BuildTree(1400)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tree) != 1 || tree[0].ID != "boss" || len(tree[0].Children) != 1 {
-		t.Fatalf("want boss with one child, got %d roots", len(tree))
+	roots := map[string]*provider.SessionNode{}
+	for _, n := range tree {
+		roots[n.ID] = n
 	}
-	w := tree[0].Children[0]
+	if len(tree) != 2 || roots["boss"] == nil || roots["solo"] == nil || len(roots["boss"].Children) != 1 {
+		t.Fatalf("want roots boss (one child) and solo, got %d roots", len(tree))
+	}
+	if roots["solo"].Title != "My own task" || roots["solo"].Agent != nil {
+		t.Errorf("solo = %q agent %q", roots["solo"].Title, roots["solo"].Agent)
+	}
+	w := roots["boss"].Children[0]
 	if w.ID != "worker" || w.Title != "Continue the setup from handoff.md" {
 		t.Errorf("child = %s %q", w.ID, w.Title)
 	}

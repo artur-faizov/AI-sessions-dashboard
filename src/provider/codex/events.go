@@ -214,7 +214,7 @@ func (s *session) responseItem(p *payload, t int64) {
 		s.toolCall(p, t)
 	case "function_call_output", "custom_tool_call_output":
 		if src, input, ok := delegation(p); ok {
-			s.delegated(src, input, t)
+			s.delegated(p.Name == "create_thread", src, input, t)
 			return
 		}
 		s.toolOutput(p.CallID, decodeValue(p.Output), t)
@@ -248,14 +248,16 @@ func between(s, open, close string) string {
 	return strings.TrimSpace(s)
 }
 
-// delegated: the sending thread is the parent (when the meta names none) and
-// its message is this thread's prompt.
-func (s *session) delegated(src, input string, t int64) {
-	if s.parent == "" && src != "" && src != s.id {
+// delegated: the thread that created this one is its parent (when the meta
+// names none; a later send_message_to_thread from any thread is not), and
+// each message is a prompt — from an agent, so no human icon.
+func (s *session) delegated(created bool, src, input string, t int64) {
+	if created && s.parent == "" && src != "" && src != s.id {
 		s.parent = src
 	}
 	if input != "" {
 		s.message("user", input, false, "delegation", t)
+		s.hu = provider.TrigNone
 	}
 }
 
