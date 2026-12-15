@@ -47,7 +47,7 @@ function makeStorage() {
     };
 }
 
-function boot({routes = {}, stored = null, i18n = null} = {}) {
+function boot({routes = {}, stored = null, i18n = null, search = ''} = {}) {
     const els = new Map();
     const el = sel => {
         if (!els.has(sel)) els.set(sel, new El(sel));
@@ -87,6 +87,7 @@ function boot({routes = {}, stored = null, i18n = null} = {}) {
         locale: () => 'en-US',
     };
     const ctx = {
+        location: {search, hash: ''}, URLSearchParams,
         document, fetch, I18N, els, routes: rmap, fetchLog, localStorage: storage,
         window: {addEventListener() {}},
         matchMedia: () => ({matches: false, addEventListener() {}}),
@@ -453,6 +454,25 @@ test('the grouping button beside Session shows the current grouping and explains
     }
 });
 
+test('a task link opens two independent sessions together only when tags exist', async () => {
+    const ctx = boot({search: '?group=task', routes: {'/api/db': {sources: []}, '/api/tree': [sess('claude', 'one')]}});
+    await settle();
+    assert.equal(taskButton(ctx), undefined);
+    ctx.routes.set('/api/tree', [
+        sess('claude', 'one', {dir: '/a', task: 'demo/42', role: 'Author'}),
+        sess('claude', 'two', {dir: '/b', task: 'demo/42', role: 'Reviewer'}),
+    ]);
+    await ctx.load();
+    const html = () => ctx.els.get('#treebody').innerHTML;
+    assert.equal(taskButton(ctx).textContent, 'tree.tasks');
+    assert.equal(html().match(/class="project"/g).length, 1);
+    assert.match(html(), /TASK: .*demo\/42.*claude:one.*Author.*claude:two.*Reviewer/s);
+    taskButton(ctx).dispatch('click');
+    await ctx.load();
+    assert.equal(taskButton(ctx).textContent, 'tree.projects');
+    assert.equal(html().match(/class="project"/g).length, 2);
+});
+
 test('Tasks groups exact IDs across folders, preserving links, filters, order and selection', async () => {
     const id = '/same';
     const child = sess('claude', 'child', {parent: 'codex:a', task: id, role: '<reviewer>'});
@@ -523,11 +543,11 @@ test('the grouping label matches the rendered headings, with all unassigned root
     };
     const folders = ['/first', '/second', '/third'];
     const tasks = ['TASK: job-1 /second', 'TASK: job-2 /first', 'No task'];
-    check('Group on project', folders);
+    check('Grouped by folder', folders);
     button.dispatch('click');
-    check('Group on task', tasks);
+    check('Grouped by task', tasks);
     await ctx.load();
-    check('Group on task', tasks);
+    check('Grouped by task', tasks);
     translations.setLang('ru');
     ctx.applyLangStatic();
     ctx.render();

@@ -171,6 +171,8 @@
         }
         // Keep focus and the pressed state across refreshes of the rows.
         if (!tasksBtn) {
+            // A factory link can start in task view. Polling must respect later clicks.
+            taskView = typeof location !== 'undefined' && new URLSearchParams(location.search).get('group') === 'task';
             tasksBtn = document.createElement('button');
             tasksBtn.type = 'button';
             tasksBtn.className = 'fbtn';

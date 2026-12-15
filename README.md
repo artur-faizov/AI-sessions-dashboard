@@ -125,8 +125,8 @@ their usual place in the tree.
 
 For independent workers, [tag each session with the same task ID](docs/orchestrators/ai-factory.md#group-independent-workers-by-task).
 When the dashboard finds a tagged session, the session table header shows
-the current grouping. **Group on project** is the default. Click the button
-to switch to **Group on task** across directories. Each session keeps its
+the current grouping. **Grouped by folder** is the default. Click the button
+to switch to **Grouped by task** across directories. Each session keeps its
 subagents.
 
 ### Claude Code status line

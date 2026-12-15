@@ -128,12 +128,18 @@ planner's Claude worker remains nested under it.
 
 The session table header shows a grouping button only when at least one
 loaded session has a task tag. Its label shows the current grouping.
-**Group on project** means sessions are grouped by directory. Click the
-button to switch to **Group on task**, which groups sessions by exact task
+**Grouped by folder** means sessions are grouped by directory. Click the
+button to switch to **Grouped by task**, which groups sessions by exact task
 ID across worktrees and directories. Each task heading shows the task name
 in bold or the task ID if the name is missing. A path follows the name
-only when all sessions in that group share a working directory. Sessions without a task appear together under
-**No task** after the task groups. Click again to return to the project view.
+only when all sessions in that group share a working directory. Sessions
+without a task appear together under **No task** after the task groups.
+Click again to return to the folder view.
+
+To open the dashboard in task view from a pipeline, append `?group=task`
+to its URL, for example `http://localhost:8788/?group=task`. The link shows
+all tasks and respects the current filters. With no tagged sessions, the
+dashboard keeps its usual folder view and hides the button.
 
 ### Register each role
 
