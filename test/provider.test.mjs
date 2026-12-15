@@ -418,7 +418,7 @@ test('a linked Claude launch shows its provider under Codex and keeps its own su
 
 const taskButton = ctx => ctx.els.get('#th-grow')?.child;
 
-test('the grouping button beside Session offers the opposite view on click and refresh while tags exist', async () => {
+test('the grouping button beside Session shows the current grouping and explains the switch on click and refresh', async () => {
     const plain = sess('claude', 'plain');
     const task = sess('codex', 'a', {task: 'acme/71'});
     const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [plain]}});
@@ -432,11 +432,11 @@ test('the grouping button beside Session offers the opposite view on click and r
         assert.equal(button.type, 'button');
         const check = (label, pressed) => {
             assert.equal(button.textContent, label);
-            assert.equal(button.title, label + '.tip');
+            assert.equal(button.title, pressed ? 'tree.projects.tip' : 'tree.tasks.tip');
             assert.equal(button.attrs['aria-pressed'], String(pressed));
         };
-        check('tree.tasks', false);
-        for (const [label, pressed] of [['tree.projects', true], ['tree.tasks', false]]) {
+        check('tree.projects', false);
+        for (const [label, pressed] of [['tree.tasks', true], ['tree.projects', false]]) {
             button.dispatch('click');
             check(label, pressed);
             await ctx.load();

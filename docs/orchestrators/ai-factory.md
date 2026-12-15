@@ -126,12 +126,12 @@ when one session actually launches another. You can combine both. For example,
 a planner and a reviewer can be independent sessions on one task while the
 planner's Claude worker remains nested under it.
 
-When at least one loaded session has a task tag, the session table header
-shows **Group on task**. Click it to group sessions by exact task ID across
-worktrees and directories. The button changes to **Group on project** so you
-can return to projects. Untagged sessions stay in their project
-groups. The usual project view is the default. A registration without a
-matching session does not show the button.
+The session table header shows a grouping button only when at least one
+loaded session has a task tag. Its label shows the current grouping.
+**Group on project** means sessions are grouped by directory. Click the
+button to switch to **Group on task**, which groups sessions by exact task
+ID across worktrees and directories. Untagged sessions stay in their
+project groups. Click again to return to the default project view.
 
 ### Register each role
 

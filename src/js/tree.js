@@ -182,7 +182,7 @@
             });
             document.querySelector('#th-grow').appendChild(tasksBtn);
         }
-        tasksBtn.textContent = tr(taskView ? 'tree.projects' : 'tree.tasks');
+        tasksBtn.textContent = tr(taskView ? 'tree.tasks' : 'tree.projects');
         tasksBtn.title = tr(taskView ? 'tree.projects.tip' : 'tree.tasks.tip');
         tasksBtn.setAttribute('aria-pressed', String(taskView));
     }
