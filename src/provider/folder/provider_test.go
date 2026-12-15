@@ -72,6 +72,9 @@ func TestRoundTrip(t *testing.T) {
 	if tr, _ := p.CallTrigger("m-root"); tr == nil || tr.Case != "text" {
 		t.Fatalf("trigger: %v", tr)
 	}
+	if !p.CallSettled(provider.CallRec{Mid: "m-root"}) {
+		t.Fatal("exported calls are static and must be settled")
+	}
 	if _, err := p.SessionCalls("missing"); err == nil {
 		t.Fatal("unknown session must error")
 	}

@@ -77,6 +77,7 @@ func (p *Provider) clearVers() {
 }
 
 var _ provider.Provider = (*Provider)(nil)
+var _ provider.SettledProvider = (*Provider)(nil)
 
 // New resolves the DB path (cliDBPath → DB_PATH env → OS defaults) and returns
 // a provider pointed at it. A missing DB is not an error: the path stays the
@@ -279,3 +280,8 @@ func (p *Provider) SessionTriggers(sid string, calls []provider.CallRec) (out ma
 	})
 	return out, err
 }
+
+// CallSettled reports whether the call finished for good: a call is recorded
+// only once its assistant message carries tokens, and End is the message's
+// completion time, so its texts will not change anymore.
+func (p *Provider) CallSettled(c provider.CallRec) bool { return c.End > 0 }

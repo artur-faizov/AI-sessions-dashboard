@@ -23,6 +23,7 @@ type Provider struct {
 }
 
 var _ provider.Provider = (*Provider)(nil)
+var _ provider.SettledProvider = (*Provider)(nil)
 
 type cachedFile struct {
 	mtime, size int64
@@ -276,3 +277,7 @@ func (p *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
 	defer p.mu.Unlock()
 	return p.byMsg[mid], nil
 }
+
+// CallSettled reports every call finished for good: an export is a static
+// snapshot, its texts never change.
+func (p *Provider) CallSettled(provider.CallRec) bool { return true }

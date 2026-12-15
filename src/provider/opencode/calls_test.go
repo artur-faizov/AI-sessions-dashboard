@@ -356,6 +356,16 @@ func TestSessionSegmentsCarryToolInputAndOutput(t *testing.T) {
 	}
 }
 
+func TestCallSettledByCompletion(t *testing.T) {
+	p := &Provider{}
+	if !p.CallSettled(provider.CallRec{Mid: "a", End: 2000}) {
+		t.Fatal("a call with a recorded completion must be settled")
+	}
+	if p.CallSettled(provider.CallRec{Mid: "a"}) {
+		t.Fatal("a call without a completion may still be running")
+	}
+}
+
 func TestSessionSegmentsRunningToolEndsNow(t *testing.T) {
 	pool, path := fixturePool(t)
 	defer pool.Close()
