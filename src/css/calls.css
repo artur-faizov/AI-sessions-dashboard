@@ -69,6 +69,16 @@
             letter-spacing: .3px
         }
 
+        .project .task-label {
+            color: var(--fg);
+            overflow-wrap: anywhere
+        }
+
+        .project .task-dir {
+            font-weight: normal;
+            overflow-wrap: anywhere
+        }
+
         #detail h2 {
             font-size: 15px;
             margin: 0 0 8px

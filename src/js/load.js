@@ -40,19 +40,19 @@
             setOffline(null);
             const pv = r.headers && r.headers.get('X-Prices-Ver');
             if (pv && pv !== PRICES.ver && !PRICES.pending) await pullPrices();
-            if (j && j.error === 'db_not_found') {
-                TREE = [];
-                computeOrder();
+            const missing = j && j.error === 'db_not_found';
+            TREE = missing ? [] : j;
+            computeOrder();
+            syncTaskView();
+            if (missing) {
                 setHtml(document.querySelector('#treebody'), `<div class="empty">${esc(tr('db.notfound'))}</div>`);
                 syncGearStats();
                 await refreshDbState();
                 return;
             }
-            TREE = j;
             beatsFrom = need;
             if (requalify(TREE, CHK.marked, SNAME)) saveSettings();
             syncDbCounts();
-            computeOrder();
             scanAlerts(TREE);
             render();
             refreshDetail();

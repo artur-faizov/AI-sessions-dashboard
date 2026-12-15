@@ -1,5 +1,9 @@
 # Orchestrators — how agents run "from outside"
 
+[Link Claude Code to its Codex parent](ai-factory.md) when your AI Factory
+controls the launch. The helper records the two session IDs, so the dashboard can
+show the relationship today. The task grouping below is a separate proposal.
+
 An orchestrator (bb, and later others) starts coding agents (Claude Code, Codex,
 …) for a *task* and may run many agent sessions for one task: follow-ups,
 forks, resumes, child workers, one git worktree per thread. The dashboard
@@ -9,6 +13,10 @@ top-level session in an odd project folder, and may count copied history twice.
 Per-orchestrator notes:
 
 - [bb](bb.md) — tested live 2026-12-07 (bb-app 2026 build, Claude Code 2.1.337).
+
+For systems you control, [explicit task IDs](ai-factory.md#group-independent-workers-by-task)
+already group independent workers across directories without guessing from paths.
+The following plan covers automatic detection for other orchestrators.
 
 ## Plan: an orchestrator layer above sessions
 

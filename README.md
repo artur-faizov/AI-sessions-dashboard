@@ -116,6 +116,19 @@ icon for prices, alert sounds and data sources.
 
 Options: `PORT=9000` sets the port, `--provider claude,codex` shows only the named agents.
 
+### Launching Claude Code from Codex
+
+If Codex starts a Claude Code session, you can [show it under the exact Codex
+session that launched it](docs/orchestrators/ai-factory.md). The optional helper
+also supports AI Factory queues with several workers. Ordinary launches keep
+their usual place in the tree.
+
+For independent workers, [tag each session with the same task ID](docs/orchestrators/ai-factory.md#group-independent-workers-by-task).
+When the dashboard finds a tagged session, the session table header shows
+the current grouping. **Grouped by folder** is the default. Click the button
+to switch to **Grouped by task** across directories. Each session keeps its
+subagents.
+
 ### Claude Code status line
 
 See the session in the Claude Code terminal, without the browser: the dashboard binary

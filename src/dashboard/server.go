@@ -26,8 +26,10 @@ type server struct {
 	snapSeq  uint64        // number of the latest build started
 	cfgGen   uint64        // bumped on provider settings changes
 
-	prices   priceStore    // token prices shared by the page and API clients
-	settings settingsStore // the page's settings, the same on every port
+	prices    priceStore    // token prices shared by the page and API clients
+	settings  settingsStore // the page's settings, the same on every port
+	linksPath string        // optional, read-only session links recorded by a launcher
+	tasksPath string        // optional, read-only task tags recorded by a launcher
 
 	turnTexts   turnTextCache // /api/turns texts of finished calls
 	turnFlights turnFlights   // /api/turns computations in progress

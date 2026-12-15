@@ -72,18 +72,16 @@
         SHOWN = {roots: 0, total: TREE.length};
         SHOWN_IDS = new Set();
         SHOWN_ROOTS = [];
-        for (const [dirName, sessions] of docmap(roots)) {
-            const vis = sessions.filter(matches);
-            if (!vis.length) continue;
+        for (const {task, name, sessions: vis} of sessionGroups(roots)) {
             groups++;
             SHOWN.roots += vis.length;
             const tot = vis.reduce((a, s) => {
                 return {tok: a.tok + tokEqOf(s.subtree), money: a.money + costNode(s)}
             }, {tok: 0, money: 0});
-            h += `<div class="project">${dirName} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
+            h += `<div class="project">${task ? taskHeading(task, name, vis) : esc(name)} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
             for (const s of vis) {
                 SHOWN_ROOTS.push(s);
-                h += node(s, 1, HEARTS);
+                h += node(s, 1, HEARTS, false, null, task);
             }
             h += '</ul>';
         }
@@ -115,7 +113,7 @@
     // subagent tree stays visible, including subagents outside the period.
     // favIn: an ancestor is a favourite, so the whole subtree stays visible —
     // including subagents spawned after the star was set (not in CHK.marked).
-    function node(s, depth, HEARTS, favIn) {
+    function node(s, depth, HEARTS, favIn, parentProv, groupTask) {
         SHOWN_IDS.add(s.id);
         const t = s.subtree;
         const fav = favIn || CHK.marked.has(s.id);
@@ -153,21 +151,81 @@
     ${depth === 1 ? `<span class="star${CHK.marked.has(s.id) ? ' on' : ''}" data-id="${esc(s.id)}" onclick="chkToggle(event)" title="${esc(tr('favourites.title'))}">${CHK.marked.has(s.id) ? '★' : '☆'}</span>` : '<span class="chkcol"></span>'}
     <span class="val v-idx" title="${when(s.created)}">${ORDER.get(s.id) || '·'}</span>
     <span class="tgl${hasSub ? ' on' : ''}"${hasSub ? ` title="${esc(tr('node.toggle.tip'))}"` : ''}>${hasSub ? (open ? '−' : '+') : ''}</span>
-    <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
+    <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 || (parentProv && s.prov !== parentProv) ? provIcon(s.prov) : ''}<span class="tname">${taskInfo(s, groupTask)}${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
     ${s.model ? `<span class="badge">${esc(modelName(s.model))}</span>` : ''}
     <span class="vals"><span class="val v-dur" title="${tr('node.dur.tip', { active: dur(s.dur), total: dur(s.dur + (s.wait || 0)), wait: dur(s.wait || 0) })}">${s.dur < 0 ? '' : `<span class="vbar dur"><span style="width:${durPct}%"></span></span>${dur(s.dur)}`}</span><span class="val v-ctx" title="${tr('node.ctx.tip')}">${s.maxctx ? `<span class="vbar"><span style="width:${ctxPct}%"></span></span><span class="ctxsize">${fmt(s.maxctx)}</span>` : ''}</span></span><span class="val v-tok" title="${spentTip}"><span class="vbar amber"><span style="width:${spent ? tokPct : 0}%"></span></span><b>${fmt(spent)}</b>${hasKids ? `<span class="own-part">(${fmt(own)})</span>` : ''}</span><span class="val v-money" title="${moneyTip}"><span class="vbar green"><span style="width:${money ? monPct : 0}%"></span></span><b>${fmtMoney(money)}</b>${hasKids ? `<span class="own-part">(${fmtMoney(ownMoney)})</span>` : ''}</span></span></div>`;
-        if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav)).join('')}</ul>`;
+        if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav, s.prov, groupTask)).join('')}</ul>`;
         return h + '</li>';
     }
 
-    function docmap(list) {
-        const g = new Map();
-        for (const s of list) {
-            const k = s.dir || tr('tree.unknown_dir');
-            if (!g.has(k)) g.set(k, []);
-            g.get(k).push(s);
+    // Discover tags in the complete response, even when a filter hides every
+    // tagged session. The server assigns a task to a root only when unambiguous.
+    let taskView = false, tasksBtn = null;
+    const hasTask = s => s.task || s.children.some(hasTask);
+    function syncTaskView() {
+        if (!TREE.some(hasTask)) {
+            tasksBtn?.remove();
+            tasksBtn = null;
+            taskView = false;
+            return;
         }
-        return [...g.entries()];
+        // Keep focus and the pressed state across refreshes of the rows.
+        if (!tasksBtn) {
+            // A factory link can start in task view. Polling must respect later clicks.
+            taskView = typeof location !== 'undefined' && new URLSearchParams(location.search).get('group') === 'task';
+            tasksBtn = document.createElement('button');
+            tasksBtn.type = 'button';
+            tasksBtn.className = 'fbtn';
+            tasksBtn.id = 'tasksbtn';
+            tasksBtn.addEventListener('click', () => {
+                taskView = !taskView;
+                syncTaskView();
+                render();
+            });
+            document.querySelector('#th-grow').appendChild(tasksBtn);
+        }
+        tasksBtn.textContent = tr(taskView ? 'tree.tasks' : 'tree.projects');
+        tasksBtn.title = tr(taskView ? 'tree.projects.tip' : 'tree.tasks.tip');
+        tasksBtn.setAttribute('aria-pressed', String(taskView));
+    }
+
+    function sessionGroups(roots) {
+        const groups = new Map(), unassigned = [];
+        for (const s of roots) {
+            if (taskView && !s.task) {
+                unassigned.push(s);
+                continue;
+            }
+            const task = taskView && s.task;
+            const key = task || s.dir || tr('tree.unknown_dir');
+            if (!groups.has(key)) groups.set(key, {task, name: task ? '' : key, sessions: []});
+            const g = groups.get(key);
+            if (task && !g.name && s.taskTitle) g.name = s.taskTitle;
+            g.sessions.push(s);
+        }
+        // A separate key keeps the trailing group distinct even from a task named "No task".
+        if (unassigned.length) groups.set(null, {name: tr('tree.no_task'), sessions: unassigned});
+        return groups.values();
+    }
+
+    function taskHeading(id, title, roots) {
+        // Linked sessions can run in a different checkout, even below an untagged child.
+        const dir = roots[0].dir;
+        const sameDir = s => s.dir === dir && s.children.every(sameDir);
+        const path = dir && roots.every(sameDir) ? ` <bdi class="task-dir">${esc(dir)}</bdi>` : '';
+        return `<strong class="task-label" title="${esc(id)}">TASK: <bdi>${esc(title || id)}</bdi></strong>${path}`;
+    }
+
+    function taskLabel(id, title) {
+        return `<bdi class="task-label">${title ? esc(title) + ' · ' : ''}${esc(id)}</bdi>`;
+    }
+
+    // Keep mixed-task descendants with their actual parent. Show their own
+    // tag inline when it differs from the group heading.
+    function taskInfo(s, groupTask) {
+        if (!taskView || !s.task) return '';
+        const tag = s.task !== groupTask ? taskLabel(s.task, s.taskTitle) + ' · ' : '';
+        return tag + (s.role ? `<bdi class="badge agent">${esc(s.role)}</bdi> ` : '');
     }
 
     function toggleNode(nd) {

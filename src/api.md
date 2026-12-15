@@ -28,8 +28,21 @@ a popup also names one item of that session (URL-decode the value too):
 `GET /api/session/<id>` — `{session, path}`: the session node (same shape as
 in `/api/tree`, children included) and the ids of its ancestors, root first.
 `<id>` may be qualified or bare (`1a48…`); a bare id is looked up in every
-provider. Subagents are child sessions: their ids also appear as `sub` in the
-`segs` of the parent's `/api/calls`. 404 when no such session is in the tree.
+provider. Returns 404 when no such session is in the tree.
+
+Native subagent launches can also appear as `sub` in the parent's
+`/api/calls` segments. For an explicit Codex → Claude Code link, check that
+`session.parent` and the last id in `path` both equal the qualified Codex id.
+The linked session contributes to its ancestors' `subtree` and `bymodel`.
+The dashboard adds no call or wait segment. Calls, durations and exports
+stay specific to each provider. See `docs/orchestrators/ai-factory.md` in
+the repository for the launch and registration commands.
+
+AI Factory sessions may also have `task` (an exact, scoped task ID), `taskTitle`
+and `role`. The task view groups roots across directories by `task`. It adds
+no synthetic sessions to this API. When a root has no tag and its descendants
+identify a single task, the root also carries that task ID. A role belongs to
+the session it describes.
 
 ## Endpoints
 

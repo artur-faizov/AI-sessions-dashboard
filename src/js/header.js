@@ -131,6 +131,7 @@
         updateFilterBtns();
         document.querySelector('#fddbtn').title = tr('filter.menu.title');
         document.querySelector('#treetitle').textContent = tr('tree.title');
+        syncTaskView();
         document.querySelector('#treetitle').title = tr('tree.th.session.tip');
         document.querySelector('#hlbox').title = tr('hl.title');
         document.querySelector('#hllabel').textContent = tr('filter.threshold');

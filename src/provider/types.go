@@ -34,7 +34,13 @@ type SessionNode struct {
 	Subtree  *SubtreeSums            `json:"subtree"`
 	ByModel  map[string]*SubtreeSums `json:"bymodel,omitempty"`
 	Prov     string                  `json:"prov,omitempty"`
-	Source   string                  `json:"source"`
+
+	// The dashboard attaches optional task metadata after merging the providers.
+	Task      string `json:"task,omitempty"`
+	TaskTitle string `json:"taskTitle,omitempty"`
+	Role      string `json:"role,omitempty"`
+
+	Source string `json:"source"`
 }
 
 // Beat is one AI call on the ECG: [request sent, response finished] in ms.
