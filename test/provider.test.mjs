@@ -418,7 +418,7 @@ test('a linked Claude launch shows its provider under Codex and keeps its own su
 
 const taskButton = ctx => ctx.els.get('#th-grow')?.child;
 
-test('Tasks exists beside the Session heading only while tags are loaded and keeps focus on refresh', async () => {
+test('the grouping button beside Session offers the opposite view on click and refresh while tags exist', async () => {
     const plain = sess('claude', 'plain');
     const task = sess('codex', 'a', {task: 'acme/71'});
     const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [plain]}});
@@ -430,13 +430,20 @@ test('Tasks exists beside the Session heading only while tags are loaded and kee
         const button = taskButton(ctx);
         assert.equal(button.id, 'tasksbtn');
         assert.equal(button.type, 'button');
-        assert.equal(button.textContent, 'tree.tasks');
-        assert.equal(button.title, 'tree.tasks.tip');
-        assert.equal(button.attrs['aria-pressed'], 'false');
-        button.dispatch('click');
-        await ctx.load();
-        assert.equal(taskButton(ctx), button, 'same DOM element after refresh');
-        assert.equal(button.attrs['aria-pressed'], 'true');
+        const check = (label, pressed) => {
+            assert.equal(button.textContent, label);
+            assert.equal(button.title, label + '.tip');
+            assert.equal(button.attrs['aria-pressed'], String(pressed));
+        };
+        check('tree.tasks', false);
+        for (const [label, pressed] of [['tree.projects', true], ['tree.tasks', false]]) {
+            button.dispatch('click');
+            check(label, pressed);
+            await ctx.load();
+            assert.equal(taskButton(ctx), button, 'same DOM element after refresh');
+            check(label, pressed);
+        }
+        button.dispatch('click'); // remove the last tag while grouped by task
         assert.equal(vm.runInContext('sortKey', ctx), null);
         ctx.routes.set('/api/tree', next);
         await ctx.load();

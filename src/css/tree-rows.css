@@ -423,15 +423,15 @@
 
         /* the mode switch must stand out: the same orange with dark text in both
            themes on purpose (#1a1a1a on #ff9e1a is about 9:1) */
-        /* the calls pane's fold button and strip share the mode switch's orange */
-        #simplebtn, .dcollapse, body.dcollapsed #detailrail {
+        /* The grouping and calls pane controls share the mode switch's orange. */
+        #simplebtn, #tasksbtn, .dcollapse, body.dcollapsed #detailrail {
             background: #ff9e1a;
             border-color: #ff9e1a;
             color: #1a1a1a;
             font-weight: 700
         }
 
-        #simplebtn:hover, .dcollapse:hover, body.dcollapsed #detailrail:hover {
+        #simplebtn:hover, #tasksbtn:hover, .dcollapse:hover, body.dcollapsed #detailrail:hover {
             background: #ffb547;
             border-color: #ffb547
         }

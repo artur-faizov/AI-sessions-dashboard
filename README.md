@@ -124,8 +124,9 @@ also supports AI Factory queues with several workers. Ordinary launches keep
 their usual place in the tree.
 
 For independent workers, [tag each session with the same task ID](docs/orchestrators/ai-factory.md#group-independent-workers-by-task).
-The **Tasks** button appears only when the dashboard finds a tagged session.
-It groups work across directories and keeps each session's subagents together.
+When the dashboard finds a tagged session, choose **Group on task** in the
+session table header to group work across directories. Each session keeps
+its subagents. Choose **Group on project** to return to the default view.
 
 ### Claude Code status line
 
