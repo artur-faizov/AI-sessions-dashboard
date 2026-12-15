@@ -7,11 +7,16 @@ import (
 	"time"
 )
 
-// Capture runs are supported for opencode 1.x and later: both write the
-// SQLite DB the dashboard reads and take OPENCODE_DB and
+// Capture runs are supported for opencode 1.3.0 and later: 1.3.0 is the
+// first 1.x that honors OPENCODE_DB (1.2.9 opens the user's regular DB even
+// with the override, so a run there would write into the user's history);
+// 2.x is verified too. Both write the SQLite DB the dashboard reads and take
 // OPENCODE_CONFIG_CONTENT; only the run flags differ (see captureRunFlags).
 // Older versions keep the inferred split.
-const minCaptureMajor = 1
+const (
+	minCaptureMajor = 1
+	minCaptureMinor = 3
+)
 
 var (
 	// installedVersion is the version of the opencode in PATH ("" when it is
@@ -43,18 +48,22 @@ func cachedExeVersion() string {
 
 // captureSupported tells whether version v ("2.5.1", "v2.5.1") can run a capture.
 func captureSupported(v string) bool {
-	return versionMajor(v) >= minCaptureMajor
+	major, minor := versionNums(v)
+	return major > minCaptureMajor || major == minCaptureMajor && minor >= minCaptureMinor
 }
 
-// versionMajor is the major number of v ("2.5.1", "v2.5.1"); 0 when unknown.
-func versionMajor(v string) int {
+// versionNums is the major and minor number of v ("2.5.1", "v2.5.1");
+// 0, 0 when unknown.
+func versionNums(v string) (int, int) {
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	major, _, _ := strings.Cut(v, ".")
-	n, err := strconv.Atoi(major)
+	major, rest, _ := strings.Cut(v, ".")
+	maj, err := strconv.Atoi(major)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
-	return n
+	minor, _, _ := strings.Cut(rest, ".")
+	min, _ := strconv.Atoi(minor)
+	return maj, min
 }
 
 // captureRunFlags are the extra flags of `opencode run` for version v: 2.x
@@ -62,7 +71,7 @@ func versionMajor(v string) int {
 // session stays out of the list); 1.x has neither, but its run already starts
 // its own server and OPENCODE_DB keeps the session out of the user's DB.
 func captureRunFlags(v string) []string {
-	if versionMajor(v) >= 2 {
+	if major, _ := versionNums(v); major >= 2 {
 		return []string{"--standalone", "--archived"}
 	}
 	return nil

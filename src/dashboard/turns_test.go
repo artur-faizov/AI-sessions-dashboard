@@ -354,8 +354,8 @@ func TestTurnsCachedAsRead(t *testing.T) {
 	p.hook = func(mid string) {
 		if mid == "m3" {
 			// m1 and m2 are read before m3: their texts are cached already
-			_, you := s.turnTexts.get(turnKey("you", "alpha", "m1"))
-			_, ai := s.turnTexts.get(turnKey("ai", "alpha", "m2"))
+			_, you := s.turnTexts.get(turnKey("you", "alpha", "/data/alpha.db", "m1"))
+			_, ai := s.turnTexts.get(turnKey("ai", "alpha", "/data/alpha.db", "m2"))
 			cachedEarly = you && ai
 		}
 	}

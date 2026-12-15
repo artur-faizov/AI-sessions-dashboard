@@ -33,6 +33,12 @@ OPENCODE_DB=<fresh temp dir>/opencode.db OPENCODE_DISABLE_AUTOUPDATE=1 \
 opencode run -m <id>/<model> "hi"     # in the session's folder; 2.x adds --standalone --archived
 ```
 
+- Capture needs opencode 1.3.0 or later. 1.3.0 is the first 1.x that honors
+  `OPENCODE_DB`; 1.2.9 opens the user's regular DB even with the override, so
+  a run there would write into the user's history. The run rechecks the
+  executable's version at launch (the UI's cached version can be up to ten
+  minutes old). Older builds keep the inferred split and hide the Capture
+  button.
 - `OPENCODE_CONFIG_CONTENT` is merged over the user's config (and over a
   `OPENCODE_CONFIG_CONTENT` the user exports, which the run keeps), so only
   that provider's `baseURL` changes; instructions, skills, agents and MCP

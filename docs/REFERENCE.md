@@ -251,7 +251,10 @@ call activity, and a "Full view" button that opens the session in this dashboard
     `baseURL` pointed at a record-only fake
     API on 127.0.0.1 (only in that process's `OPENCODE_CONFIG_CONTENT`, with a
     throwaway `OPENCODE_DB`), records the first request with tools and kills the
-    run (~3–5 s on 2.x, ~15 s on 1.x, no tokens spent). The system prompt sections, skills list,
+    run (~3–5 s on 2.x, ~15 s on 1.x, no tokens spent). Needs opencode 1.3.0 or
+    later (the first 1.x that honors `OPENCODE_DB`; the version is rechecked from
+    the executable at launch), else the inferred split stays and the Capture
+    button is hidden. The system prompt sections, skills list,
     instruction files, environment block and one item per tool schema then
     replace the inferred slice, scaled to the call's real context. It is the
     prefix of a fresh session now, so the capture date, opencode version and

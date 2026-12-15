@@ -26,7 +26,8 @@ import (
 //	opencode run [--standalone --archived] -m <provider>/<model> "hi"
 //
 // (--standalone --archived are 2.x flags; a 1.x run starts its own server
-// anyway and OPENCODE_DB keeps its session out of the user's DB.)
+// anyway and OPENCODE_DB keeps its session out of the user's DB — but only
+// 1.3.0 and later honor OPENCODE_DB, see captureSupported.)
 // The override lives only in that process's environment: the user's config,
 // DB and background service are never touched. OPENCODE_CONFIG_CONTENT is
 // merged over the user's config, so only provider.<id>.options.baseURL
@@ -102,9 +103,10 @@ func RunCapture(dir, prov, model string) (*capture.Capture, error) {
 	if err != nil {
 		return nil, err
 	}
-	exeVer := installedVersion()
+	// fresh, not installedVersion(): the cached UI version may be verTTL old
+	exeVer := exeVersion(exe)
 	if !captureSupported(exeVer) {
-		return nil, fmt.Errorf("capture needs opencode %d.0 or later, found %q", minCaptureMajor, exeVer)
+		return nil, fmt.Errorf("capture needs opencode %d.%d.0 or later, found %q", minCaptureMajor, minCaptureMinor, exeVer)
 	}
 	ln, err := capture.Listen("")
 	if err != nil {

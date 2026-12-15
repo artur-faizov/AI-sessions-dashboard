@@ -126,10 +126,12 @@ type triggerBatcher interface {
 	SessionTriggers(sid string, calls []provider.CallRec) (map[string]*provider.TriggerResp, error)
 }
 
-// turnTextCache keeps the one-line texts of finished calls by qualified mid:
-// what preceded a call and what a finished call replied never change, so a
-// live session polled every few seconds only re-reads its unfinished last
-// call (a settled one is cached too, see provider.SettledProvider).
+// turnTextCache keeps the one-line texts of finished calls by qualified mid
+// and the provider's data path: what preceded a call and what a finished call
+// replied never change within one snapshot, so a live session polled every few
+// seconds only re-reads its unfinished last call (a settled one is cached too,
+// see provider.SettledProvider). The data path keeps snapshots apart: another
+// export folder or DB under the same ids is read anew, not served from here.
 type turnTextCache struct {
 	mu sync.Mutex
 	m  map[string]string
@@ -208,7 +210,12 @@ func (s *server) turns(p provider.Provider, sid string) ([]Turn, error) {
 }
 
 // turnKey is the turnTextCache key of the "you" or "ai" text of call mid.
-func turnKey(kind, name, mid string) string { return kind + "\x00" + qualify(name, mid) }
+// path is the provider's current data path: it scopes the text to the snapshot
+// it was read from, so switching the export folder (or DB) under the same
+// provider name and message ids never serves the previous source's texts.
+func turnKey(kind, name, path, mid string) string {
+	return kind + "\x00" + qualify(name, mid) + "\x00" + path
+}
 
 // sessionTurns returns the exchanges of session sid of provider p, calls
 // being its SessionCalls, with qualified mids and their texts. Texts of
@@ -224,6 +231,7 @@ func (s *server) sessionTurns(p provider.Provider, sid string, calls []provider.
 		return turns, nil
 	}
 	name := p.Name()
+	path := p.DataPath()
 	last := calls[len(calls)-1]
 	live := last.Mid
 	if sp, ok := p.(provider.SettledProvider); ok && sp.CallSettled(last) {
@@ -237,7 +245,7 @@ func (s *server) sessionTurns(p provider.Provider, sid string, calls []provider.
 	var needCalls []provider.CallRec
 	want := func(i int, kind string) {
 		mid := calls[i].Mid
-		key := turnKey(kind, name, mid)
+		key := turnKey(kind, name, path, mid)
 		if mid != live {
 			if v, ok := s.turnTexts.get(key); ok {
 				texts[key] = v
@@ -266,7 +274,7 @@ func (s *server) sessionTurns(p provider.Provider, sid string, calls []provider.
 	record := func(mid string, r *provider.TriggerResp) {
 		w := need[mid]
 		set := func(kind string, parts []any) {
-			key := turnKey(kind, name, mid)
+			key := turnKey(kind, name, path, mid)
 			v := turnText(parts)
 			texts[key] = v
 			if r != nil && mid != live {
@@ -311,8 +319,8 @@ func (s *server) sessionTurns(p provider.Provider, sid string, calls []provider.
 
 	for i := range turns {
 		t := &turns[i]
-		t.You = texts[turnKey("you", name, t.FirstMid)]
-		t.AI = texts[turnKey("ai", name, t.LastMid)]
+		t.You = texts[turnKey("you", name, path, t.FirstMid)]
+		t.AI = texts[turnKey("ai", name, path, t.LastMid)]
 		t.FirstMid, t.LastMid = qualify(name, t.FirstMid), qualify(name, t.LastMid)
 	}
 	return turns, nil

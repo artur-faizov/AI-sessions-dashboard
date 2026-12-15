@@ -21,11 +21,23 @@ const fakeOpencodeEnv = "FAKE_OPENCODE_MODE"
 // without --standalone --archived).
 const fakeOpencodeArgsEnv = "FAKE_OPENCODE_ARGS"
 
+// fakeOpencodeVersionEnv is the version the fake reports for --version (the
+// fresh check RunCapture does); empty means 2.5.1.
+const fakeOpencodeVersionEnv = "FAKE_OPENCODE_VERSION"
+
 // fakeOpencode checks what a capture run gives opencode and posts to the
 // baseURL from OPENCODE_CONFIG_CONTENT like opencode 2.5 does: a title
 // request without tools, then the first call. Then it hangs, to be killed.
 func fakeOpencode() int {
 	fail := func(f string, a ...any) int { fmt.Fprintf(os.Stderr, "fake opencode: "+f+"\n", a...); return 3 }
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		ver := os.Getenv(fakeOpencodeVersionEnv)
+		if ver == "" {
+			ver = "2.5.1"
+		}
+		fmt.Println(ver)
+		return 0
+	}
 	args := strings.Join(os.Args[1:], " ")
 	want := os.Getenv(fakeOpencodeArgsEnv)
 	if want == "" {
@@ -169,6 +181,7 @@ func TestCaptureContextV1(t *testing.T) {
 		t.Fatalf("before: %+v %v", before, err)
 	}
 	useFakeOpencode(t, "ok", 30*time.Second)
+	t.Setenv(fakeOpencodeVersionEnv, "1.18.31")
 	t.Setenv(fakeOpencodeArgsEnv, "run -m gis/m1 hi")
 	r, err := p.CaptureContext("a1")
 	if err != nil || r == nil || r.Capture == nil {
@@ -176,6 +189,52 @@ func TestCaptureContextV1(t *testing.T) {
 	}
 	if r.Ctx != 12500 || provider.SumTokens(r.Items) != 12500 {
 		t.Fatalf("ctx %d sum %d", r.Ctx, provider.SumTokens(r.Items))
+	}
+}
+
+// 1.2.9 ignores OPENCODE_DB and would write into the user's DB, so the run
+// must refuse it even when the cached UI version still says a supported build.
+func TestCaptureContextRefusesOldVersion(t *testing.T) {
+	dir := t.TempDir()
+	p := activateDB(t, seedCaptureSession(t, dir))
+	oldVer := installedVersion
+	installedVersion = func() string { return "1.18.31" } // stale cached UI version
+	t.Cleanup(func() { installedVersion = oldVer })
+	useFakeOpencode(t, "ok", 3*time.Second)
+	t.Setenv(fakeOpencodeVersionEnv, "1.2.9") // the executable itself is older
+	r, err := p.CaptureContext("a1")
+	if err == nil || !strings.Contains(err.Error(), "1.3.0") {
+		t.Fatalf("err %v, want the 1.3.0 minimum", err)
+	}
+	if r != nil {
+		t.Fatalf("an unsupported version must not capture: %+v", r)
+	}
+	if c, _ := capture.Load(toolName, dir); c != nil {
+		t.Fatal("an unsupported version stores nothing")
+	}
+	// the inferred breakdown stays: no capture was recorded
+	if again, _ := p.CallContext("a1"); again == nil || again.Capture != nil {
+		t.Fatalf("inferred split must remain: %+v", again)
+	}
+}
+
+// The Capture button is gated on the same minimum, so an old build keeps the
+// inferred breakdown and never offers a run.
+func TestCaptureButtonOldVersion(t *testing.T) {
+	dir := t.TempDir()
+	p := activateDB(t, seedCaptureSession(t, dir))
+	oldVer := installedVersion
+	installedVersion = func() string { return "1.2.9" }
+	t.Cleanup(func() { installedVersion = oldVer })
+	r, err := p.CallContext("a1")
+	if err != nil || r == nil {
+		t.Fatalf("context: %+v %v", r, err)
+	}
+	if r.Capturable {
+		t.Fatal("1.2.9 must not offer the Capture button")
+	}
+	if r.Capture != nil || len(r.Items) == 0 {
+		t.Fatalf("the inferred breakdown must remain: %+v", r)
 	}
 }
 

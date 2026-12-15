@@ -61,6 +61,57 @@ func TestExportWritesAndSkips(t *testing.T) {
 	}
 }
 
+// Switching the export folder under the same session and message ids must
+// serve the new snapshot's texts, not the previous folder's cached ones.
+func TestExportFolderSwitchFreshTexts(t *testing.T) {
+	p := newLenient("alpha", "/data/alpha.db")
+	p.tree = []*provider.SessionNode{{ID: "s1", Children: []*provider.SessionNode{}}}
+	p.calls = map[string][]provider.CallRec{"s1": {{Mid: "m1", Hu: provider.TrigText}}}
+	p.prompts = map[string][]string{"s1": {"do it"}}
+	p.triggers = map[string]*provider.TriggerResp{"m1": {Case: "user",
+		Parts: []any{provider.TextPart("do it")}, Reply: []any{provider.TextPart("in progress")}}}
+	fp := folder.New()
+	srv := apiServerWith(t, []provider.Provider{p, fp})
+
+	export := func(dir string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"ids": []string{"alpha:s1"}, "dir": dir})
+		if code, res := httpPost(t, srv.URL+"/api/export", string(body)); code != 200 || res["ok"] != true {
+			t.Fatalf("export to %s: %d %v", dir, code, res)
+		}
+	}
+	switchTo := func(dir string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"provider": "folder", "path": dir})
+		if code, res := httpPost(t, srv.URL+"/api/db", string(body)); code != 200 || res["ok"] != true {
+			t.Fatalf("switch to %s: %d %v", dir, code, res)
+		}
+	}
+	ai := func() string {
+		t.Helper()
+		ts := getTurns(t, srv.URL+"/api/turns/folder:s1")
+		if len(ts) != 1 {
+			t.Fatalf("turns %v", ts)
+		}
+		return ts[0]["ai"].(string)
+	}
+
+	dirA := filepath.Join(t.TempDir(), "a")
+	dirB := filepath.Join(t.TempDir(), "b")
+	export(dirA)
+	p.triggers["m1"].Reply = []any{provider.TextPart("final")}
+	export(dirB)
+
+	switchTo(dirA)
+	if got := ai(); got != "in progress" {
+		t.Fatalf("folder a: ai %q, want in progress", got)
+	}
+	switchTo(dirB)
+	if got := ai(); got != "final" {
+		t.Fatalf("folder b after switch: ai %q, want final (stale cache)", got)
+	}
+}
+
 func TestExportValidation(t *testing.T) {
 	p, fp := exportFixture(t)
 	srv := apiServerWith(t, []provider.Provider{p, fp})
