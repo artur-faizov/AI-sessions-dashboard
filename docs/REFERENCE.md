@@ -246,11 +246,12 @@ call activity, and a "Full view" button that opens the session in this dashboard
   - the **context composition** of a session's first call splits its input
     context by origin. opencode stores only the user messages, so the rest is
     one inferred slice until you **capture** it: the dashboard runs
-    `opencode run --standalone --archived -m <provider>/<model> "hi"` once in the
-    session's folder with that provider's `baseURL` pointed at a record-only fake
+    `opencode run -m <provider>/<model> "hi"` once in the
+    session's folder (2.x adds `--standalone --archived`) with that provider's
+    `baseURL` pointed at a record-only fake
     API on 127.0.0.1 (only in that process's `OPENCODE_CONFIG_CONTENT`, with a
     throwaway `OPENCODE_DB`), records the first request with tools and kills the
-    run (~3–5 s, no tokens spent). The system prompt sections, skills list,
+    run (~3–5 s on 2.x, ~15 s on 1.x, no tokens spent). The system prompt sections, skills list,
     instruction files, environment block and one item per tool schema then
     replace the inferred slice, scaled to the call's real context. It is the
     prefix of a fresh session now, so the capture date, opencode version and

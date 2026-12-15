@@ -128,7 +128,8 @@ type triggerBatcher interface {
 
 // turnTextCache keeps the one-line texts of finished calls by qualified mid:
 // what preceded a call and what a finished call replied never change, so a
-// live session polled every few seconds only re-reads its last call.
+// live session polled every few seconds only re-reads its unfinished last
+// call (a settled one is cached too, see provider.SettledProvider).
 type turnTextCache struct {
 	mu sync.Mutex
 	m  map[string]string
@@ -212,17 +213,22 @@ func turnKey(kind, name, mid string) string { return kind + "\x00" + qualify(nam
 // sessionTurns returns the exchanges of session sid of provider p, calls
 // being its SessionCalls, with qualified mids and their texts. Texts of
 // finished calls come from the cache; the session's last call may still be
-// running, so its texts are read anew and never cached. A text is cached as
-// soon as its call's trigger is read, and only when the provider found one;
-// a call whose per-call lookup fails is logged and keeps empty texts. A
-// failed batched SessionTriggers is a session-level error and is returned.
+// running, so its texts are read anew and never cached, unless the provider
+// reports it settled (provider.SettledProvider). A text is cached as soon as
+// its call's trigger is read, and only when the provider found one; a call
+// whose per-call lookup fails is logged and keeps empty texts. A failed
+// batched SessionTriggers is a session-level error and is returned.
 func (s *server) sessionTurns(p provider.Provider, sid string, calls []provider.CallRec) ([]Turn, error) {
 	turns := buildTurns(calls)
 	if len(turns) == 0 {
 		return turns, nil
 	}
 	name := p.Name()
-	live := calls[len(calls)-1].Mid
+	last := calls[len(calls)-1]
+	live := last.Mid
+	if sp, ok := p.(provider.SettledProvider); ok && sp.CallSettled(last) {
+		live = ""
+	}
 
 	// texts by cache key: the cached ones now, the others as they are read
 	texts := map[string]string{}

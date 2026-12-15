@@ -177,6 +177,12 @@ func (b *batchProvider) SessionTriggers(sid string, calls []provider.CallRec) (m
 	return out, nil
 }
 
+// settledProvider marks its calls finished by their End (opencode-like):
+// a settled call's texts are final even when it is the session's last.
+type settledProvider struct{ *countingProvider }
+
+func (s *settledProvider) CallSettled(c provider.CallRec) bool { return c.End > 0 }
+
 func turnsSession() *fakeProvider {
 	p := newLenient("alpha", "/data/alpha.db")
 	p.calls = map[string][]provider.CallRec{"s1": {
@@ -471,6 +477,44 @@ func TestSessionTurnsBatched(t *testing.T) {
 		if n := p.count(mid); n != 0 {
 			t.Fatalf("%s looked up per call %d times", mid, n)
 		}
+	}
+}
+
+func TestSessionTurnsSettledLastCallCached(t *testing.T) {
+	p := &settledProvider{countingProvider: &countingProvider{fakeProvider: turnsSession(), n: map[string]int{}}}
+	p.fakeProvider.mu.Lock()
+	p.calls["s1"][3].End = 4500 // the last call finished
+	p.fakeProvider.mu.Unlock()
+	s := newServer(false, []provider.Provider{p})
+	ts, err := s.turns(p, "s1")
+	if err != nil || len(ts) != 2 || ts[1].AI != "working" {
+		t.Fatalf("turns %+v err %v", ts, err)
+	}
+	// the settled last call is read once: a later reply change stays unseen
+	p.setReply("m4", "done now")
+	if ts, err = s.turns(p, "s1"); err != nil || ts[1].AI != "working" {
+		t.Fatalf("settled reply re-read: %+v err %v", ts, err)
+	}
+	if n := p.count("m4"); n != 1 {
+		t.Fatalf("settled m4 looked up %d times, want 1", n)
+	}
+	// the session goes on: the new last call is in flight (End 0), re-read
+	p.fakeProvider.mu.Lock()
+	p.calls["s1"] = append(p.calls["s1"], provider.CallRec{Mid: "m5", Time: 6000, Ctx: 500, Hu: provider.TrigText})
+	p.triggers["m5"] = &provider.TriggerResp{Case: "user", Parts: []any{provider.TextPart("next")}, Reply: []any{provider.TextPart("running")}}
+	p.fakeProvider.mu.Unlock()
+	if ts, err = s.turns(p, "s1"); err != nil || len(ts) != 3 || ts[2].AI != "running" {
+		t.Fatalf("turns %+v err %v", ts, err)
+	}
+	p.setReply("m5", "done now")
+	if ts, err = s.turns(p, "s1"); err != nil || ts[2].AI != "done now" {
+		t.Fatalf("live reply not re-read: %+v err %v", ts, err)
+	}
+	if n := p.count("m4"); n != 1 {
+		t.Fatalf("finished m4 looked up %d times, want 1", n)
+	}
+	if n := p.count("m5"); n != 2 {
+		t.Fatalf("live m5 looked up %d times, want 2", n)
 	}
 }
 

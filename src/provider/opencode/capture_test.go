@@ -17,14 +17,22 @@ import (
 // fakeOpencodeEnv makes the test binary act as opencode: the value says how.
 const fakeOpencodeEnv = "FAKE_OPENCODE_MODE"
 
+// fakeOpencodeArgsEnv overrides the run args the fake expects (1.x runs
+// without --standalone --archived).
+const fakeOpencodeArgsEnv = "FAKE_OPENCODE_ARGS"
+
 // fakeOpencode checks what a capture run gives opencode and posts to the
 // baseURL from OPENCODE_CONFIG_CONTENT like opencode 2.5 does: a title
 // request without tools, then the first call. Then it hangs, to be killed.
 func fakeOpencode() int {
 	fail := func(f string, a ...any) int { fmt.Fprintf(os.Stderr, "fake opencode: "+f+"\n", a...); return 3 }
 	args := strings.Join(os.Args[1:], " ")
-	if args != "run --standalone --archived -m gis/m1 hi" {
-		return fail("args %q", args)
+	want := os.Getenv(fakeOpencodeArgsEnv)
+	if want == "" {
+		want = "run --standalone --archived -m gis/m1 hi"
+	}
+	if args != want {
+		return fail("args %q, want %q", args, want)
 	}
 	if os.Getenv("OPENCODE_DISABLE_AUTOUPDATE") != "1" || filepath.Base(os.Getenv("OPENCODE_DB")) != "opencode.db" {
 		return fail("env")
@@ -145,6 +153,29 @@ func TestCaptureContext(t *testing.T) {
 	}
 	if r, err := p.CaptureContext("a2"); r != nil || err != nil {
 		t.Fatalf("only a first call is captured: %v %v", r, err)
+	}
+}
+
+// opencode 1.x has no --standalone / --archived; the run must drop them and
+// still capture.
+func TestCaptureContextV1(t *testing.T) {
+	dir := t.TempDir()
+	p := activateDB(t, seedCaptureSession(t, dir))
+	oldVer := installedVersion
+	installedVersion = func() string { return "1.18.31" }
+	t.Cleanup(func() { installedVersion = oldVer })
+	before, err := p.CallContext("a1")
+	if err != nil || before == nil || !before.Capturable {
+		t.Fatalf("before: %+v %v", before, err)
+	}
+	useFakeOpencode(t, "ok", 30*time.Second)
+	t.Setenv(fakeOpencodeArgsEnv, "run -m gis/m1 hi")
+	r, err := p.CaptureContext("a1")
+	if err != nil || r == nil || r.Capture == nil {
+		t.Fatalf("capture: %+v %v", r, err)
+	}
+	if r.Ctx != 12500 || provider.SumTokens(r.Items) != 12500 {
+		t.Fatalf("ctx %d sum %d", r.Ctx, provider.SumTokens(r.Items))
 	}
 }
 

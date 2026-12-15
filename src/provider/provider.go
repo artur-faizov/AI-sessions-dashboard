@@ -49,6 +49,15 @@ type DefaultPather interface {
 	DefaultPath() string
 }
 
+// SettledProvider is implemented by providers that can tell whether a
+// recorded call finished for good: its trigger and reply texts will not
+// change anymore. The dashboard caches the texts of such a call even when
+// it is the session's last; without the interface the last call is re-read
+// on every poll, as it may still be running.
+type SettledProvider interface {
+	CallSettled(c CallRec) bool
+}
+
 // ContextProvider is implemented by providers that can tell what the input
 // context of an AI call was made of. CallContext returns nil, nil when the
 // call is unknown or its composition cannot be told (only a session's first

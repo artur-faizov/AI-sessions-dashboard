@@ -23,8 +23,10 @@ import (
 // A capture run starts opencode headless in the session's folder with the
 // provider of its first call pointed at a capture.Listener:
 //
-//	opencode run --standalone --archived -m <provider>/<model> "hi"
+//	opencode run [--standalone --archived] -m <provider>/<model> "hi"
 //
+// (--standalone --archived are 2.x flags; a 1.x run starts its own server
+// anyway and OPENCODE_DB keeps its session out of the user's DB.)
 // The override lives only in that process's environment: the user's config,
 // DB and background service are never touched. OPENCODE_CONFIG_CONTENT is
 // merged over the user's config, so only provider.<id>.options.baseURL
@@ -100,8 +102,9 @@ func RunCapture(dir, prov, model string) (*capture.Capture, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v := installedVersion(); !captureSupported(v) {
-		return nil, fmt.Errorf("capture needs opencode %d.0 or later, found %q", minCaptureMajor, v)
+	exeVer := installedVersion()
+	if !captureSupported(exeVer) {
+		return nil, fmt.Errorf("capture needs opencode %d.0 or later, found %q", minCaptureMajor, exeVer)
 	}
 	ln, err := capture.Listen("")
 	if err != nil {
@@ -118,7 +121,9 @@ func RunCapture(dir, prov, model string) (*capture.Capture, error) {
 		return nil, err
 	}
 
-	cmd := exec.Command(exe, "run", "--standalone", "--archived", "-m", prov+"/"+model, "hi")
+	args := append([]string{"run"}, captureRunFlags(exeVer)...)
+	args = append(args, "-m", prov+"/"+model, "hi")
+	cmd := exec.Command(exe, args...)
 	cmd.Dir, cmd.Env = dir, env
 	var out tailBuf
 	cmd.Stdout, cmd.Stderr = &out, &out
