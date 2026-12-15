@@ -78,7 +78,7 @@
             const tot = vis.reduce((a, s) => {
                 return {tok: a.tok + tokEqOf(s.subtree), money: a.money + costNode(s)}
             }, {tok: 0, money: 0});
-            h += `<div class="project">${task ? taskLabel(task, name) : esc(name)} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
+            h += `<div class="project">${task ? taskHeading(task, name, vis) : esc(name)} — ${tr('tree.sessions', {n: vis.length})} · ${tr('tree.project.spent', {spent: fmt(tot.tok), money: fmtMoney(tot.money)})}</div><ul>`;
             for (const s of vis) {
                 SHOWN_ROOTS.push(s);
                 h += node(s, 1, HEARTS, false, null, task);
@@ -188,17 +188,30 @@
     }
 
     function sessionGroups(roots) {
-        const groups = new Map();
+        const groups = new Map(), unassigned = [];
         for (const s of roots) {
+            if (taskView && !s.task) {
+                unassigned.push(s);
+                continue;
+            }
             const task = taskView && s.task;
-            const dir = s.dir || tr('tree.unknown_dir');
-            const key = task ? 'task:' + task : 'dir:' + dir;
-            if (!groups.has(key)) groups.set(key, {task, name: task ? '' : dir, sessions: []});
+            const key = task || s.dir || tr('tree.unknown_dir');
+            if (!groups.has(key)) groups.set(key, {task, name: task ? '' : key, sessions: []});
             const g = groups.get(key);
             if (task && !g.name && s.taskTitle) g.name = s.taskTitle;
             g.sessions.push(s);
         }
+        // A separate key keeps the trailing group distinct even from a task named "No task".
+        if (unassigned.length) groups.set(null, {name: tr('tree.no_task'), sessions: unassigned});
         return groups.values();
+    }
+
+    function taskHeading(id, title, roots) {
+        // Linked sessions can run in a different checkout, even below an untagged child.
+        const dir = roots[0].dir;
+        const sameDir = s => s.dir === dir && s.children.every(sameDir);
+        const path = dir && roots.every(sameDir) ? ` <bdi class="task-dir">${esc(dir)}</bdi>` : '';
+        return `<strong class="task-label" title="${esc(id)}">TASK: <bdi>${esc(title || id)}</bdi></strong>${path}`;
     }
 
     function taskLabel(id, title) {

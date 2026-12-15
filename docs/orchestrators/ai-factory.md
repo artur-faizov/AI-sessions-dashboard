@@ -130,8 +130,10 @@ The session table header shows a grouping button only when at least one
 loaded session has a task tag. Its label shows the current grouping.
 **Group on project** means sessions are grouped by directory. Click the
 button to switch to **Group on task**, which groups sessions by exact task
-ID across worktrees and directories. Untagged sessions stay in their
-project groups. Click again to return to the default project view.
+ID across worktrees and directories. Each task heading shows the task name
+in bold or the task ID if the name is missing. A path follows the name
+only when all sessions in that group share a working directory. Sessions without a task appear together under
+**No task** after the task groups. Click again to return to the project view.
 
 ### Register each role
 
@@ -164,7 +166,7 @@ separate root session per task if it needs separate totals.
 Use the same title for all roles. Equal titles with different IDs stay separate.
 When an untagged root has descendants identifying just one task, it follows them
 into that group. An explicit root tag takes priority. A tree with several
-different descendant tasks and no root tag stays in its project. Each tree
+different descendant tasks and no root tag stays under **No task**. Each tree
 counts once. Roles stay on the sessions that performed them.
 
 ### Storage and verification
