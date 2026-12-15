@@ -36,6 +36,12 @@
     let SHOWN_IDS = new Set(); // ids of the sessions the last render put in the tree
     let SHOWN_ROOTS = []; // top-level sessions the last render showed, in display order (the export list)
 
+    // Favorites and context filters also apply within a matching root.
+    function rowVisible(s, favoriteAncestor) {
+        return (!hotFilterActive() || treeHotVisible(s, HOT.warn, HOT.crit))
+            && (!CHK.only || favoriteAncestor || treeCheckedVisible(s, CHK.marked));
+    }
+
     function render() {
         if (document.querySelector('#tree .rninput')) return; // keep an in-progress rename alive across auto-refresh
         NOW = Date.now();
@@ -44,10 +50,9 @@
         resolveSpan(NOW);
         let h = '';
         // the timeline histogram shows what the non-time filters leave
-        const filtered = TREE.filter(s => matches(s)
-            && (!hotFilterActive() || treeHotVisible(s, HOT.warn, HOT.crit))
-            && (!CHK.only || treeCheckedVisible(s, CHK.marked)));
+        const filtered = TREE.filter(s => matches(s) && rowVisible(s, false));
         const roots = sorted(filtered.filter(s => treeSpanVisible(s, SPAN.from, SPAN.to, NOW)));
+        syncTaskView(roots);
         const HEARTS = heartSizes(roots);
         let mc = 0, mt = 0, mm = 0, md = 0;
         (function scan(ns) {
@@ -117,9 +122,7 @@
         SHOWN_IDS.add(s.id);
         const t = s.subtree;
         const fav = favIn || CHK.marked.has(s.id);
-        const kids = sorted(s.children).filter(k =>
-            (!hotFilterActive() || treeHotVisible(k, HOT.warn, HOT.crit))
-            && (!CHK.only || fav || treeCheckedVisible(k, CHK.marked)));
+        const kids = sorted(s.children).filter(k => rowVisible(k, fav));
         const hasSub = kids.length > 0;
         const spent = tokEqOf(t);
         const hasKids = s.children.length > 0;
@@ -158,28 +161,35 @@
         return h + '</li>';
     }
 
-    // Discover tags in the complete response, even when a filter hides every
-    // tagged session. The server assigns a task to a root only when unambiguous.
-    let taskView = false, tasksBtn = null;
+    // Keep the user's choice while filters temporarily hide all tagged rows.
+    let taskView = false, taskChoice = null, tasksBtn = null;
     const hasTask = s => s.task || s.children.some(hasTask);
-    function syncTaskView() {
-        if (!TREE.some(hasTask)) {
+
+    function hasVisibleTask(s, favoriteAncestor) {
+        if (s.task) return true;
+        if (!s.children.length) return false;
+        const fav = favoriteAncestor || CHK.marked.has(s.id);
+        return s.children.some(k => rowVisible(k, fav) && hasVisibleTask(k, fav));
+    }
+
+    function syncTaskView(roots) {
+        if (!roots.some(s => hasVisibleTask(s, false))) {
             tasksBtn?.remove();
             tasksBtn = null;
             taskView = false;
+            if (taskChoice !== null && !TREE.some(hasTask)) taskChoice = null;
             return;
         }
+        taskChoice ??= typeof location !== 'undefined' && new URLSearchParams(location.search).get('group') === 'task';
+        taskView = taskChoice;
         // Keep focus and the pressed state across refreshes of the rows.
         if (!tasksBtn) {
-            // A factory link can start in task view. Polling must respect later clicks.
-            taskView = typeof location !== 'undefined' && new URLSearchParams(location.search).get('group') === 'task';
             tasksBtn = document.createElement('button');
             tasksBtn.type = 'button';
             tasksBtn.className = 'fbtn';
             tasksBtn.id = 'tasksbtn';
             tasksBtn.addEventListener('click', () => {
-                taskView = !taskView;
-                syncTaskView();
+                taskChoice = !taskView;
                 render();
             });
             document.querySelector('#th-grow').appendChild(tasksBtn);
