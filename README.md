@@ -123,6 +123,10 @@ session that launched it](docs/orchestrators/ai-factory.md). The optional helper
 also supports AI Factory queues with several workers. Ordinary launches keep
 their usual place in the tree.
 
+For independent workers, [tag each session with the same task ID](docs/orchestrators/ai-factory.md#group-independent-workers-by-task).
+The **Tasks** button appears only when the dashboard finds a tagged session.
+It groups work across directories and keeps each session's subagents together.
+
 ### Claude Code status line
 
 See the session in the Claude Code terminal, without the browser: the dashboard binary

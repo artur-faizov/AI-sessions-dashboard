@@ -14,6 +14,10 @@ Per-orchestrator notes:
 
 - [bb](bb.md) — tested live 2026-12-07 (bb-app 2026 build, Claude Code 2.1.337).
 
+For systems you control, [explicit task IDs](ai-factory.md#group-independent-workers-by-task)
+already group independent workers across directories without guessing from paths.
+The following plan covers automatic detection for other orchestrators.
+
 ## Plan: an orchestrator layer above sessions
 
 Goal: show the orchestrator's *task* (bb thread) as the unit, sum all agent

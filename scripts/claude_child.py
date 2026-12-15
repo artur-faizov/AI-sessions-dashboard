@@ -14,12 +14,12 @@ import uuid
 LIMIT = 4 * 1024 * 1024
 
 
-def links_path():
-    override = os.getenv("AI_SESSIONS_LINKS_FILE")
+def config_path(env, filename):
+    override = os.getenv(env)
     if override is not None:
         path = Path(override)
         if not path.is_absolute():
-            raise ValueError("AI_SESSIONS_LINKS_FILE must be absolute")
+            raise ValueError(f"{env} must be absolute")
         return path
     if sys.platform == "darwin":
         config = Path.home() / "Library" / "Application Support"
@@ -29,7 +29,11 @@ def links_path():
         config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
     if not config.is_absolute():
         raise ValueError("expected an absolute user configuration directory")
-    return config / "ai-sessions-dashboard" / "session-links.json"
+    return config / "ai-sessions-dashboard" / filename
+
+
+def links_path():
+    return config_path("AI_SESSIONS_LINKS_FILE", "session-links.json")
 
 
 def raw_id(value):
@@ -41,7 +45,7 @@ def raw_id(value):
 def unique_keys(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
-        raise ValueError("duplicate field in session links")
+        raise ValueError("duplicate field in session metadata")
     return obj
 
 
@@ -55,32 +59,24 @@ def regular_file(path):
     return True
 
 
-def read_links(path):
+def read_rows(path, table):
     if not regular_file(path):
         return []
     with path.open("rb") as source:
         data = source.read(LIMIT + 1)
     if len(data) > LIMIT:
-        raise ValueError("session links exceed 4 MiB")
+        raise ValueError(f"session {table} exceed 4 MiB")
     doc = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
-    if (not isinstance(doc, dict) or set(doc) != {"version", "links"}
+    if (not isinstance(doc, dict) or set(doc) != {"version", table}
             or type(doc["version"]) is not int or doc["version"] != 1
-            or not isinstance(doc["links"], list)):
-        raise ValueError("expected a version 1 session links file")
-    for row in doc["links"]:
-        if not isinstance(row, dict) or set(row) != {"parent", "child"}:
-            raise ValueError("invalid session link")
-        for field, prefix in (("parent", "codex:"), ("child", "claude:")):
-            value = row[field]
-            if not isinstance(value, str) or not value.startswith(prefix):
-                raise ValueError("wrong provider in session link")
-            raw_id(value[len(prefix):])
-    return doc["links"]
+            or not isinstance(doc[table], list)):
+        raise ValueError(f"expected a version 1 session {table} file")
+    return doc[table]
 
 
-def register(path, parent, child):
+def append_once(path, table, key, record, validate):
     """Lock a stable sidecar, since replacing the JSON changes its inode."""
-    link = {"parent": "codex:" + raw_id(parent), "child": "claude:" + raw_id(child)}
+    validate(record)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     sidecar = path.with_name(path.name + ".lock")
     regular_file(sidecar)
@@ -92,15 +88,17 @@ def register(path, parent, child):
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX)
-        rows = read_links(path)
-        if any(row["child"] == link["child"] and row != link for row in rows):
-            raise ValueError("this Claude session already has a different parent")
-        if link in rows:
+        rows = read_rows(path, table)
+        for row in rows:
+            validate(row)
+            if row[key] == record[key] and row != record:
+                raise ValueError(f"conflicting session {table} for {record[key]}")
+        if record in rows:
             return
-        rows.append(link)
-        data = json.dumps({"version": 1, "links": rows}, separators=(",", ":")).encode()
+        rows.append(record)
+        data = json.dumps({"version": 1, table: rows}, separators=(",", ":"), ensure_ascii=False).encode()
         if len(data) > LIMIT:
-            raise ValueError("session links would exceed 4 MiB")
+            raise ValueError(f"session {table} would exceed 4 MiB")
         temp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
         try:
             with temp:
@@ -110,6 +108,21 @@ def register(path, parent, child):
             os.replace(temp.name, path)
         finally:
             Path(temp.name).unlink(missing_ok=True)
+
+
+def validate_link(row):
+    if not isinstance(row, dict) or set(row) != {"parent", "child"}:
+        raise ValueError("invalid session link")
+    for field, prefix in (("parent", "codex:"), ("child", "claude:")):
+        value = row[field]
+        if not isinstance(value, str) or not value.startswith(prefix):
+            raise ValueError("wrong provider in session link")
+        raw_id(value[len(prefix):])
+
+
+def register(path, parent, child):
+    link = {"parent": "codex:" + parent, "child": "claude:" + child}
+    append_once(path, "links", "child", link, validate_link)
 
 
 # Only fresh, persistent print sessions. Factories that need other options can

@@ -30,7 +30,8 @@ class El {
     dispatch(ev) { for (const fn of this.handlers[ev] || []) fn(); }
     focus() {}
     scrollIntoView() {}
-    remove() {}
+    appendChild(child) { this.child = child; child.parent = this; }
+    remove() { if (this.parent) delete this.parent.child; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
     getBoundingClientRect() { return {right: 0, width: 0}; }
@@ -53,6 +54,7 @@ function boot({routes = {}, stored = null} = {}) {
     };
     const document = {
         documentElement: new El('html'),
+        createElement: name => new El(name),
         title: '',
         body: new El('body'),
         querySelector: sel => sel === '#tree .rninput' ? null : el(sel), // no rename in progress
@@ -412,4 +414,83 @@ test('a linked Claude launch shows its provider under Codex and keeps its own su
     assert.ok(nodeHtml(html, 'claude:native'));
     assert.equal(html.split('class="provic').length - 1, 2);
     assert.equal(html.split('class="project"').length - 1, 1);
+});
+
+const taskButton = ctx => ctx.els.get('#th-grow')?.child;
+
+test('Tasks exists beside the Session heading only while tags are loaded and keeps focus on refresh', async () => {
+    const plain = sess('claude', 'plain');
+    const task = sess('codex', 'a', {task: 'acme/71'});
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [plain]}});
+    await settle();
+    assert.equal(taskButton(ctx), undefined);
+    for (const next of [[plain], [], {error: 'db_not_found'}]) {
+        ctx.routes.set('/api/tree', [task]);
+        await ctx.load();
+        const button = taskButton(ctx);
+        assert.equal(button.id, 'tasksbtn');
+        assert.equal(button.type, 'button');
+        assert.equal(button.textContent, 'tree.tasks');
+        assert.equal(button.title, 'tree.tasks.tip');
+        assert.equal(button.attrs['aria-pressed'], 'false');
+        button.dispatch('click');
+        await ctx.load();
+        assert.equal(taskButton(ctx), button, 'same DOM element after refresh');
+        assert.equal(button.attrs['aria-pressed'], 'true');
+        assert.equal(vm.runInContext('sortKey', ctx), null);
+        ctx.routes.set('/api/tree', next);
+        await ctx.load();
+        assert.equal(taskButton(ctx), undefined);
+        assert.doesNotMatch(ctx.els.get('#treebody').innerHTML, /acme\/71/);
+    }
+});
+
+test('Tasks groups exact IDs across folders, preserving links, filters, order and selection', async () => {
+    const id = '/same';
+    const child = sess('claude', 'child', {parent: 'codex:a', task: id, role: '<reviewer>'});
+    const roots = [
+        sess('codex', 'a', {dir: '/a', task: id, children: [child], maxctx: 1}),
+        sess('claude', 'b', {dir: '/b', task: id, taskTitle: '<fix>', maxctx: 2}),
+        sess('claude', 'c', {dir: '/b', task: '/Same', taskTitle: '<fix>'}),
+        sess('codex', 'd', {dir: id, title: 'unrelated'}),
+    ];
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': roots}});
+    await settle();
+    const html = () => ctx.els.get('#treebody').innerHTML;
+    const button = taskButton(ctx);
+    assert.doesNotMatch(html(), /task-label|reviewer/);
+    vm.runInContext("sel = 'claude:child'", ctx);
+    button.dispatch('click');
+    assert.equal(vm.runInContext('sel', ctx), 'claude:child');
+    const groups = html().split('<div class="project">').slice(1);
+    assert.equal(groups.length, 3);
+    assert.match(groups[0], /&lt;fix&gt; · \/same.*codex:a.*claude:child.*&lt;reviewer&gt;.*claude:b/s);
+    assert.match(groups[1], /&lt;fix&gt; · \/Same.*claude:c/s);
+    assert.match(groups[2], /^\/same — .*codex:d/s);
+    assert.doesNotMatch(html(), /<fix>|<reviewer>/);
+    assert.equal(html().split('data-id="claude:child"').length - 1, 2, 'one row and its rename button');
+    assert.equal(vm.runInContext('SHOWN_ROOTS.length', ctx), roots.length);
+    ctx.setSort('ctx');
+    assert.match(html(), /claude:b.*codex:a/s);
+    button.dispatch('click');
+    assert.doesNotMatch(html(), /task-label|reviewer/);
+    assert.equal(vm.runInContext('sel', ctx), 'claude:child');
+    vm.runInContext("treeFilter.text = 'unrelated'; render()", ctx);
+    button.dispatch('click');
+    assert.equal(taskButton(ctx), button, 'filtering leaves the switch available');
+    assert.match(html(), /codex:d/);
+    assert.doesNotMatch(html(), /task-label|codex:a|claude:b|claude:c/);
+});
+
+test('different task tags on siblings stay with their untagged parent', async () => {
+    const children = ['one', 'two'].map(task => sess('claude', task, {task, parent: 'codex:root'}));
+    const root = sess('codex', 'root', {children});
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [root]}});
+    await settle();
+    const button = taskButton(ctx);
+    assert.equal(button.hidden, false);
+    button.dispatch('click');
+    const html = ctx.els.get('#treebody').innerHTML;
+    assert.equal(html.split('class="project"').length - 1, 1);
+    assert.match(html, /codex:root.*claude:one.*task-label">one<.*claude:two.*task-label">two</s);
 });

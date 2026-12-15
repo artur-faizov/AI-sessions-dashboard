@@ -121,7 +121,7 @@ func TestSessionLinksIgnoreUnusableRecords(t *testing.T) {
 		"missing child":  strings.Replace(valid, launchID, threadID, 1),
 		"missing parent": strings.Replace(valid, taskID, otherID, 1),
 		"conflict":       `{"version":1,"links":[` + launchLink + "," + conflict + "," + launchLink + `]}`,
-		"too large":      valid + strings.Repeat(" ", maxLinksBytes),
+		"too large":      valid + strings.Repeat(" ", maxMetadataBytes),
 	} {
 		writeLinkTestFile(t, s, data)
 		if tree() != original {

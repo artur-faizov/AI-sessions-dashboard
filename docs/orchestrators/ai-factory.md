@@ -118,3 +118,83 @@ version, or a file larger than 4 MiB. Conflicting parents leave the child separa
 
 For future independent sessions, launch Claude directly. To turn off all links,
 pause registrations and move the file aside. The original histories stay intact.
+
+## Group independent workers by task
+
+Use a task tag when a factory launches several peers. Use a parent link only
+when one session actually launches another. You can combine both. For example,
+a planner and a reviewer can be independent sessions on one task while the
+planner's Claude worker remains nested under it.
+
+The **Tasks** button appears when at least one loaded session has a task tag.
+Click it to group sessions by exact task ID across worktrees and directories.
+Click again to return to projects. Untagged sessions stay in their project
+groups. The usual project view is the default. A registration without a
+matching session does not show the button.
+
+### Register each role
+
+Create a stable ID on the dispatcher and include it in every attempt record.
+Use an immutable factory, project and task key such as `build-east/catalog/42`
+if task numbers repeat across projects. A globally unique task UUID also works.
+The group key excludes role, attempt number, branch and checkout path.
+
+Run the following on the machine with the session histories. Keep both
+`scripts/tag_session.py` and `scripts/claude_child.py` together. The first
+command expects the planner's Codex thread UUID in `CODEX_THREAD_ID`. The
+second expects the reviewer's Claude Code session UUID in `reviewer_id`.
+
+```sh
+task=build-east/catalog/42
+title='Fix the product search'
+python3 scripts/tag_session.py --session "codex:$CODEX_THREAD_ID" \
+  --task "$task" --title "$title" --role Planner
+python3 scripts/tag_session.py --session "claude:$reviewer_id" \
+  --task "$task" --title "$title" --role Reviewer
+```
+
+Both commands register metadata only. For a queue worker, pass the saved
+provider and session UUID from the actual launch, or reserve a fresh UUID and
+use that same UUID for launch. Parallel registrations are safe. On retry,
+repeat the exact registration or tag the new session with the same task ID.
+A session belongs to one task. A coordinator covering many tasks should use a
+separate root session per task if it needs separate totals.
+
+Use the same title for all roles. Equal titles with different IDs stay separate.
+When an untagged root has descendants identifying just one task, it follows them
+into that group. An explicit root tag takes priority. A tree with several
+different descendant tasks and no root tag stays in its project. Each tree
+counts once. Roles stay on the sessions that performed them.
+
+### Storage and verification
+
+The helper uses `session-tasks.json` in the same dashboard config directory as
+the links file. To override it, set `AI_SESSIONS_TASKS_FILE` to the same absolute
+path for the dashboard and the helper. The two metadata files are independent.
+
+```json
+{
+  "version": 1,
+  "tasks": [
+    {
+      "session": "claude:22222222-2222-4222-8222-222222222222",
+      "task": "build-east/catalog/42",
+      "title": "Fix the product search",
+      "role": "Reviewer"
+    }
+  ]
+}
+```
+
+Use a qualified `codex:` or `claude:` session UUID and a nonempty task ID.
+Title and role are optional. Task and title allow up to 200 characters each,
+role up to 80. Avoid leading or trailing whitespace, control characters and
+sensitive information. The file limit is 4 MiB.
+
+```sh
+curl -fsS "$dashboard/api/session/claude:$reviewer_id" |
+  jq -e --arg task "$task" '.session.task == $task and .session.role == "Reviewer"'
+```
+
+To disable grouping, pause registrations and move the tasks file aside.
+After the next refresh with no tagged sessions the button disappears.

@@ -1,44 +1,18 @@
 package dashboard
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
 func sessionLinksPath(settings string) string {
-	if path, set := os.LookupEnv("AI_SESSIONS_LINKS_FILE"); set {
-		if filepath.IsAbs(path) {
-			return path
-		}
-		return ""
-	}
-	if settings == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(settings), "session-links.json")
+	return sessionMetadataPath(settings, "AI_SESSIONS_LINKS_FILE", "session-links.json")
 }
-
-const maxLinksBytes = 4 << 20
-
-var sessionUUID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 
 // A launcher can record the exact pair of session ids. Never infer a link
 // from a session's directory, title, timestamps or transcript.
 func readSessionLinks(path string) map[string]string {
-	if path == "" {
-		return nil
-	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxLinksBytes {
-		return nil
-	}
-	data, err := os.ReadFile(path)
 	var file struct {
 		Version int `json:"version"`
 		Links   []struct {
@@ -46,14 +20,12 @@ func readSessionLinks(path string) map[string]string {
 			Child  string `json:"child"`
 		} `json:"links"`
 	}
-	if err != nil || len(data) > maxLinksBytes || json.Unmarshal(data, &file) != nil || file.Version != 1 {
+	if !readSessionMetadata(path, &file) || file.Version != 1 {
 		return nil
 	}
 	parents := make(map[string]string)
 	for _, pair := range file.Links {
-		p, codex := strings.CutPrefix(pair.Parent, "codex:")
-		c, claude := strings.CutPrefix(pair.Child, "claude:")
-		if !codex || !claude || !sessionUUID.MatchString(p) || !sessionUUID.MatchString(c) {
+		if !qualifiedSessionID(pair.Parent, "codex") || !qualifiedSessionID(pair.Child, "claude") {
 			continue
 		}
 		if old, ok := parents[pair.Child]; ok && old != pair.Parent {

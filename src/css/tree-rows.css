@@ -303,6 +303,17 @@
             min-width: 0
         }
 
+        #th-grow:has(#tasksbtn) {
+            min-width: max-content;
+            gap: 6px
+        }
+
+        #tasksbtn {
+            flex: none;
+            padding: 2px 7px;
+            font-size: 12px
+        }
+
         #treetitle {
             font-size: 15px;
             white-space: nowrap;

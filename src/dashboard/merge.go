@@ -58,6 +58,8 @@ func qualifiedTree(prov string, nodes []*provider.SessionNode) []*provider.Sessi
 			c.Parent = qualify(prov, ps)
 		}
 		c.Prov = prov
+		// Task labels come only from the local registry, never an imported tree.
+		c.Task, c.TaskTitle, c.Role = "", "", ""
 		c.Children = qualifiedTree(prov, n.Children)
 		out = append(out, &c)
 	}
@@ -96,7 +98,9 @@ func (s *server) mergedTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, er
 	if ok == 0 && len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	return nestLinkedSessions(out, readSessionLinks(s.linksPath)), nil
+	out = nestLinkedSessions(out, readSessionLinks(s.linksPath))
+	applySessionTasks(out, readSessionTasks(s.tasksPath))
+	return out, nil
 }
 
 // markIDs records the own ids of nodes and all their descendants.

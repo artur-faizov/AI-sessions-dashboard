@@ -38,6 +38,12 @@ The dashboard adds no call or wait segment. Calls, durations and exports
 stay specific to each provider. See `docs/orchestrators/ai-factory.md` in
 the repository for the launch and registration commands.
 
+AI Factory sessions may also have `task` (an exact, scoped task ID), `taskTitle`
+and `role`. The Tasks view groups roots across directories by `task`. It adds
+no synthetic sessions to this API. When a root has no tag and its descendants
+identify a single task, the root also carries that task ID. A role belongs to
+the session it describes.
+
 ## Endpoints
 
 - `GET /api/tree[?beats=<ms>]` — array of root sessions with nested
