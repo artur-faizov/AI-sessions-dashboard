@@ -503,11 +503,38 @@ test('Tasks groups exact IDs across folders, preserving links, filters, order an
     button.dispatch('click');
     assert.doesNotMatch(html(), /task-label|reviewer/);
     assert.equal(vm.runInContext('sel', ctx), 'claude:child');
-    vm.runInContext("treeFilter.text = 'unrelated'; render()", ctx);
     button.dispatch('click');
-    assert.equal(taskButton(ctx), button, 'filtering leaves the switch available');
-    assert.match(html(), /codex:d/);
-    assert.doesNotMatch(html(), /task-label|codex:a|claude:b|claude:c/);
+    vm.runInContext("treeFilter.text = 'unrelated'; render()", ctx);
+    const checkFolder = () => {
+        assert.equal(taskButton(ctx), undefined);
+        assert.match(html(), /<div class="project">\/same — .*codex:d/s);
+        assert.doesNotMatch(html(), /tree\.no_task|task-label|codex:a|claude:b|claude:c/);
+    };
+    checkFolder();
+    await ctx.load();
+    checkFolder();
+    vm.runInContext("treeFilter.text = ''; render()", ctx);
+    assert.equal(taskButton(ctx).textContent, 'tree.tasks');
+    assert.match(html(), /TASK: .*tree\.no_task — .*codex:d/s);
+});
+
+test('a tagged child hidden by favourites leaves its visible untagged parent grouped by folder', async () => {
+    const children = ['plain', 'one', 'two'].map(task => sess('claude', task, {
+        parent: 'codex:root', task: task === 'plain' ? undefined : task,
+    }));
+    const root = sess('codex', 'root', {children});
+    const ctx = boot({routes: {'/api/db': {sources: []}, '/api/tree': [root]}});
+    await settle();
+    const html = () => ctx.els.get('#treebody').innerHTML;
+    taskButton(ctx).dispatch('click');
+    vm.runInContext("CHK.marked.add('claude:plain'); CHK.only = true; render()", ctx);
+    assert.equal(taskButton(ctx), undefined);
+    assert.match(html(), /<div class="project">\/p — .*codex:root.*claude:plain/s);
+    assert.doesNotMatch(html(), /tree\.no_task|claude:one|claude:two/);
+    // Marking the parent includes all of its descendants in favourites.
+    vm.runInContext("CHK.marked.add('codex:root'); render()", ctx);
+    assert.equal(taskButton(ctx).textContent, 'tree.tasks');
+    assert.match(html(), /tree\.no_task — .*codex:root.*claude:one.*claude:two/s);
 });
 
 test('different task tags on siblings stay with their untagged parent', async () => {

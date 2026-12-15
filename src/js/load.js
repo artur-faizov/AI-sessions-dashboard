@@ -43,8 +43,8 @@
             const missing = j && j.error === 'db_not_found';
             TREE = missing ? [] : j;
             computeOrder();
-            syncTaskView();
             if (missing) {
+                syncTaskView([]);
                 setHtml(document.querySelector('#treebody'), `<div class="empty">${esc(tr('db.notfound'))}</div>`);
                 syncGearStats();
                 await refreshDbState();
