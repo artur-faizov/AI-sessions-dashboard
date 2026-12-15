@@ -96,7 +96,7 @@ func (s *server) mergedTree(nowMS, beatsFrom int64) ([]*provider.SessionNode, er
 	if ok == 0 && len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	return out, nil
+	return nestLinkedSessions(out, readSessionLinks(s.linksPath)), nil
 }
 
 // markIDs records the own ids of nodes and all their descendants.

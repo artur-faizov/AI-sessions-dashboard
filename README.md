@@ -116,6 +116,13 @@ icon for prices, alert sounds and data sources.
 
 Options: `PORT=9000` sets the port, `--provider claude,codex` shows only the named agents.
 
+### Launching Claude Code from Codex
+
+If Codex starts a Claude Code session, you can [show it under the exact Codex
+session that launched it](docs/orchestrators/ai-factory.md). The optional helper
+also supports AI Factory queues with several workers. Ordinary launches keep
+their usual place in the tree.
+
 ### Claude Code status line
 
 See the session in the Claude Code terminal, without the browser: the dashboard binary

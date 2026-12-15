@@ -115,7 +115,7 @@
     // subagent tree stays visible, including subagents outside the period.
     // favIn: an ancestor is a favourite, so the whole subtree stays visible —
     // including subagents spawned after the star was set (not in CHK.marked).
-    function node(s, depth, HEARTS, favIn) {
+    function node(s, depth, HEARTS, favIn, parentProv) {
         SHOWN_IDS.add(s.id);
         const t = s.subtree;
         const fav = favIn || CHK.marked.has(s.id);
@@ -153,10 +153,10 @@
     ${depth === 1 ? `<span class="star${CHK.marked.has(s.id) ? ' on' : ''}" data-id="${esc(s.id)}" onclick="chkToggle(event)" title="${esc(tr('favourites.title'))}">${CHK.marked.has(s.id) ? '★' : '☆'}</span>` : '<span class="chkcol"></span>'}
     <span class="val v-idx" title="${when(s.created)}">${ORDER.get(s.id) || '·'}</span>
     <span class="tgl${hasSub ? ' on' : ''}"${hasSub ? ` title="${esc(tr('node.toggle.tip'))}"` : ''}>${hasSub ? (open ? '−' : '+') : ''}</span>
-    <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
+    <span class="ttl" title="${esc(s.title)}">${heart}${SNAME[s.id] ? `<span class="rnmark" title="${esc(tr('rename.mark'))}">📝</span>` : ''}${depth === 1 || (parentProv && s.prov !== parentProv) ? provIcon(s.prov) : ''}<span class="tname">${esc(SNAME[s.id] || (hasAgent ? displayTitle(s.title, s.agent) : s.title))}</span><span class="rnbtn" data-id="${esc(s.id)}" onclick="renameSession(event)" title="${esc(tr('rename.title'))}">✎</span></span>
     ${s.model ? `<span class="badge">${esc(modelName(s.model))}</span>` : ''}
     <span class="vals"><span class="val v-dur" title="${tr('node.dur.tip', { active: dur(s.dur), total: dur(s.dur + (s.wait || 0)), wait: dur(s.wait || 0) })}">${s.dur < 0 ? '' : `<span class="vbar dur"><span style="width:${durPct}%"></span></span>${dur(s.dur)}`}</span><span class="val v-ctx" title="${tr('node.ctx.tip')}">${s.maxctx ? `<span class="vbar"><span style="width:${ctxPct}%"></span></span><span class="ctxsize">${fmt(s.maxctx)}</span>` : ''}</span></span><span class="val v-tok" title="${spentTip}"><span class="vbar amber"><span style="width:${spent ? tokPct : 0}%"></span></span><b>${fmt(spent)}</b>${hasKids ? `<span class="own-part">(${fmt(own)})</span>` : ''}</span><span class="val v-money" title="${moneyTip}"><span class="vbar green"><span style="width:${money ? monPct : 0}%"></span></span><b>${fmtMoney(money)}</b>${hasKids ? `<span class="own-part">(${fmtMoney(ownMoney)})</span>` : ''}</span></span></div>`;
-        if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav)).join('')}</ul>`;
+        if (hasSub) h += `<ul style="display:${open ? '' : 'none'}">${kids.map(k => node(k, depth + 1, HEARTS, fav, s.prov)).join('')}</ul>`;
         return h + '</li>';
     }
 

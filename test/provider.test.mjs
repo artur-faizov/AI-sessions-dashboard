@@ -397,3 +397,19 @@ test('startOnly subtracts the prompt from the total', async () => {
     assert.equal(j.ctx, 90);
     assert.deepEqual(j.items.map(i => i.kind), ['system', 'hidden']);
 });
+
+test('a linked Claude launch shows its provider under Codex and keeps its own subagents', async () => {
+    const native = sess('claude', 'native', {parent: 'claude:worker'});
+    const worker = sess('claude', 'worker', {parent: 'codex:owner', dir: '/other', children: [native]});
+    const ctx = boot({routes: {
+        '/api/db': {sources: []},
+        '/api/tree': [sess('codex', 'owner', {children: [worker]})],
+    }});
+    await settle();
+    const html = ctx.els.get('#treebody').innerHTML;
+    assert.match(nodeHtml(html, 'codex:owner'), /icons\/codex\.svg/);
+    assert.match(nodeHtml(html, 'claude:worker'), /icons\/claude\.svg/);
+    assert.ok(nodeHtml(html, 'claude:native'));
+    assert.equal(html.split('class="provic').length - 1, 2);
+    assert.equal(html.split('class="project"').length - 1, 1);
+});

@@ -192,8 +192,9 @@ call activity, and a "Full view" button that opens the session in this dashboard
 
 ### Reading the tree
 
-- Sessions are grouped by project directory; each root session nests its subagents
-  (and their subagents) via `parent_id`
+- Sessions are grouped by project directory. Each root session nests its
+  subagents and their descendants. A launcher can also [link Claude Code to
+  Codex by session ID](orchestrators/ai-factory.md), even across working directories.
 - The name takes all remaining space; to its right sits a compact fixed-width set:
   **no.** (position in history — roots numbered globally by start time, children
   within their parent; full timestamp on hover) ·
@@ -209,8 +210,8 @@ call activity, and a "Full view" button that opens the session in this dashboard
 - Keyboard: `↑` / `↓` (and `Home` / `End`) move the selection through visible rows,
   `→` / `←` expand / collapse (or jump to the parent), `Enter` toggles children
 - Every root session starts with a small icon of the agent that ran it (OpenCode,
-  Claude Code, Copilot CLI, Codex, or a folder of exported sessions); subagents
-  inherit it from their root
+  Claude Code, Copilot CLI, Codex, or a folder of exported sessions). A child
+  shows its own icon when its provider differs from its parent's.
 - The selected session is kept in the URL (`#session=<provider>:<id>`): links open straight to
   it (collapsed ancestors are expanded), and browser Back / Forward walk the
   sessions you clicked
