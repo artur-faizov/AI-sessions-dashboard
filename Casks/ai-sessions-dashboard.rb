@@ -1,8 +1,8 @@
 # Homebrew: brew tap artur-faizov/ai-sessions-dashboard https://github.com/artur-faizov/AI-sessions-dashboard
 # Version and checksums are set by scripts/brew-bump.sh in the release workflow.
 cask "ai-sessions-dashboard" do
-  version "3.5.0"
-  sha256 "45566352eb09114cd8effb4421cb41b11cacf1c86a276740c112694780e7918b"
+  version "3.5.1"
+  sha256 "c0dec0a921c303fd91323110ee7218a6eb6970d3b935826b705b8f7092eec0d2"
 
   url "https://github.com/artur-faizov/AI-sessions-dashboard/releases/download/v#{version}/ai-sessions-dashboard-mac.zip"
   name "AI Sessions Dashboard"
