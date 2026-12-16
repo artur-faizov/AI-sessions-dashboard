@@ -104,7 +104,10 @@ jobs:
 
           $env:NO_BROWSER = "1"
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
-          $up = WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30
+          # the first start of a fresh exe on a runner can take a minute or two (scanning, cold disk)
+          $t0 = Get-Date
+          $up = WaitFor { try { (Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 90
+          Write-Host ("first start answered after {0:n0} s" -f ((Get-Date) - $t0).TotalSeconds)
           if (-not $up) {
             Write-Host "app exited: $($p.HasExited) code: $(if ($p.HasExited) { $p.ExitCode })"
             Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -ge 8787 | Format-Table LocalPort, OwningProcess
