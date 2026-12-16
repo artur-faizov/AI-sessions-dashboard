@@ -38,6 +38,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # keeps ~/.gradle between runs, so fewer downloads from Maven Central
+          cache: gradle
+          cache-dependency-path: idea-plugin/*.gradle*
       - name: Versions match the tag
         run: |
           v="${GITHUB_REF_NAME#v}"

@@ -9,6 +9,8 @@ group = "arturfaizov.aisessions"
 version = providers.gradleProperty("pluginVersion").get()
 
 repositories {
+    // Google's mirror of Maven Central first: see settings.gradle.kts
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     intellijPlatform {
         defaultRepositories()
