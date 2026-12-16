@@ -1,8 +1,9 @@
-# On a v* tag: test, cross-compile every target, build the JetBrains IDE plugin zip
+# On a v* tag (pushed by hand, or by test.yml on a green master): test, cross-compile every target, build the JetBrains IDE plugin zip
 # (with those binaries in its bin/), the Linux .deb packages and the Windows installer,
 # publish them all as a GitHub Release, then add the macOS .app zip (mac-app job).
 # macOS runners are sometimes never acquired: run this by hand with the tag to
-# add the missing .app zip to that release (only the mac-app job runs then).
+# add the missing .app zip to that release (only the mac-app job runs then,
+# unless "full" is set, as test.yml does).
 name: release
 
 on:
@@ -13,13 +14,17 @@ on:
       tag:
         description: "existing release tag (v1.2.3) to add the macOS .app zip to"
         required: true
+      full:
+        description: "full release from that tag, not only the macOS .app zip (run with --ref <tag>)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.full
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
