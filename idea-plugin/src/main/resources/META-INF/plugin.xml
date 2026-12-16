@@ -20,7 +20,7 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.6.0</b></p>
+  <change-notes><![CDATA[<p><b>3.6.1</b></p>
     <ul>
       <li>Every session takes one line at any width: the model name and then the title give way, the numbers stay</li>
       <li>No more sideways scrolling of the page when the selected period ends before today</li>
