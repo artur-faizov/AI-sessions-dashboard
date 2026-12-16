@@ -197,10 +197,49 @@
             text-transform: uppercase
         }
 
+        /* a new version: a thin strip across the top of the page, in the
+           orange of the important buttons (#simplebtn); the text blinks until
+           the update is installed */
         #updbtn {
             flex: none;
-            color: var(--ok);
-            border-color: var(--ok)
+            display: block;
+            width: 100%;
+            margin: 0;
+            padding: 1px 10px;
+            border: none;
+            background: #ff9e1a;
+            color: #1a1a1a;
+            font: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 16px;
+            text-align: center;
+            cursor: pointer;
+            animation: updblink 1.2s ease-in-out infinite
+        }
+
+        #updbtn[hidden] {
+            display: none
+        }
+
+        #updbtn:hover:not(:disabled) {
+            background: #ffb547;
+            animation: none
+        }
+
+        #updbtn:disabled {
+            cursor: default;
+            animation: none
+        }
+
+        /* only the text blinks: the strip stays orange */
+        @keyframes updblink {
+            0%, 100% { color: #1a1a1a }
+            50% { color: rgba(26, 26, 26, .15) }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #updbtn { animation: none }
         }
 
         .ver {
