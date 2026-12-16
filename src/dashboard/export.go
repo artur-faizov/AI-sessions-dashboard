@@ -21,7 +21,8 @@ type exportErr struct {
 
 // postExport writes one file per requested top-level session (subagents
 // included) into dir. Existing files are never overwritten: they are reported
-// as skipped. Content-Type must be application/json, which a cross-site form
+// as skipped. With dryRun nothing is written and no dir is needed: the reply
+// tells each file's exact size instead. Content-Type must be application/json, which a cross-site form
 // cannot send without a CORS preflight.
 func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -29,12 +30,17 @@ func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		IDs   []string          `json:"ids"`
-		Dir   string            `json:"dir"`
-		Names map[string]string `json:"names"`
+		IDs    []string          `json:"ids"`
+		Dir    string            `json:"dir"`
+		Names  map[string]string `json:"names"`
+		DryRun bool              `json:"dryRun"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
+		return
+	}
+	if body.DryRun {
+		s.exportSizes(w, body.IDs, body.Names)
 		return
 	}
 	dir := provider.ExpandUser(strings.TrimSpace(body.Dir))
@@ -107,40 +113,22 @@ func (s *server) collectRoots(ids []string, names map[string]string, fn func(id 
 	}
 }
 
-// countWriter counts the bytes written to it.
-type countWriter struct{ n int64 }
-
-func (c *countWriter) Write(b []byte) (int, error) { c.n += int64(len(b)); return len(b), nil }
-
-// postExportSize tells how many bytes the export file of each requested
-// top-level session would take: the file is built exactly as for an export
-// and encoded into a counter, nothing is written. Body: {"ids", "names"}.
-func (s *server) postExportSize(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "content type must be application/json"})
-		return
-	}
-	var body struct {
-		IDs   []string          `json:"ids"`
-		Names map[string]string `json:"names"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
-		return
-	}
+// exportSizes replies with the size each export file would take, built
+// exactly as for an export but only measured.
+func (s *server) exportSizes(w http.ResponseWriter, ids []string, names map[string]string) {
 	sizes, failed := map[string]int64{}, []exportErr{}
 	var total int64
-	s.collectRoots(body.IDs, body.Names, func(id string, f *folder.File, err error) {
+	s.collectRoots(ids, names, func(id string, f *folder.File, err error) {
+		var n int64
 		if err == nil {
-			c := &countWriter{}
-			if err = folder.Encode(c, f); err == nil {
-				sizes[id] = c.n
-				total += c.n
-			}
+			n, err = folder.Size(f)
 		}
 		if err != nil {
 			failed = append(failed, exportErr{id, err.Error()})
+			return
 		}
+		sizes[id] = n
+		total += n
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": len(failed) == 0, "sizes": sizes, "total": total, "errors": failed})
 }

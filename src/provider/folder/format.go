@@ -73,6 +73,9 @@ func Collect(src provider.Provider, root *provider.SessionNode, names map[string
 			if d.Segs, err = sp.SessionSegments(n.ID); err != nil {
 				return fmt.Errorf("segments of %s: %w", n.ID, err)
 			}
+			for i := range d.Segs {
+				d.Segs[i].Run = false // nothing runs in an export
+			}
 		}
 		f.Sessions[n.ID] = d
 		if err := collectTriggers(src, n.ID, calls, f.Triggers); err != nil {
@@ -154,9 +157,20 @@ func collectContext(src provider.Provider, calls []provider.CallRec, into map[st
 	return nil
 }
 
-// Encode writes f in the export file encoding; Write and size estimates share
-// it, so an estimate is the exact file size.
-func Encode(w io.Writer, f *File) error { return json.NewEncoder(w).Encode(f) }
+// encode writes f in the export file encoding, shared by Write and Size.
+func encode(w io.Writer, f *File) error { return json.NewEncoder(w).Encode(f) }
+
+// countWriter counts the bytes written to it.
+type countWriter struct{ n int64 }
+
+func (c *countWriter) Write(b []byte) (int, error) { c.n += int64(len(b)); return len(b), nil }
+
+// Size is the exact number of bytes Write would store for f.
+func Size(f *File) (int64, error) {
+	c := &countWriter{}
+	err := encode(c, f)
+	return c.n, err
+}
 
 // ErrExists is returned by Write when the target file is already there.
 var ErrExists = errors.New("file already exists")
@@ -175,7 +189,7 @@ func Write(dir string, f *File) (string, error) {
 	if err != nil {
 		return path, err
 	}
-	if err := Encode(out, f); err != nil {
+	if err := encode(out, f); err != nil {
 		out.Close()
 		os.Remove(path)
 		return path, err

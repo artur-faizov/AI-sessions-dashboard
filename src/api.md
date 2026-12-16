@@ -117,11 +117,9 @@ the session it describes.
   page shows for those sessions: calls, prompts, triggers, tool/human-wait/
   subagent spans (`segs`) and the first call's context composition, when the
   source provider can tell them; imported sessions serve them back through
-  `/api/calls` and `/api/context`.
-- POST `/api/export/size` — how many bytes each export file would take, without
-  writing anything (the files are built exactly as for `/api/export`).
-  Body: `{"ids":["claude:…"],"names":{…}}`. Reply:
-  `{ok, sizes:{id: bytes}, total, errors:[{id,error}]}`.
+  `/api/calls` and `/api/context`. With `"dryRun":true` nothing is written and
+  `dir` is not needed: the reply is `{ok, sizes:{id: bytes}, total,
+  errors:[{id,error}]}`, the exact size of each file an export would write.
 - POST `/api/capture/<message id>` — capture the real prefix (system prompt,
   instruction files, skills, tool schemas) of a session's first call: runs the
   tool once headless in the session's folder against a record-only fake API on

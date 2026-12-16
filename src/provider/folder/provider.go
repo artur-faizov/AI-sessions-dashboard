@@ -287,18 +287,12 @@ func (p *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
 
 // SessionSegments returns the exported tool, human-wait and subagent spans;
 // nil when the export has none, which leaves the calls view without them.
-// Nothing runs in an export, so no span is reported as still running.
 func (p *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 	d, err := p.session(sid)
-	if err != nil || len(d.Segs) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	out := make([]provider.Seg, len(d.Segs))
-	for i, sg := range d.Segs {
-		sg.Run = false
-		out[i] = sg
-	}
-	return out, nil
+	return d.Segs, nil
 }
 
 // CallContext returns the exported context composition of a call; nil, nil

@@ -4,7 +4,7 @@
     let expSel = new Set();
     let expList = []; // what the session list showed when the dialog opened: what you see is what you export
     let browseCb = null, browseCur = '';
-    let expSizes = {}, expSizeErr = false, expSizeBusy = false, expSizeSeq = 0; // export file size per root id, from /api/export/size
+    let expSize = {seq: 0, state: 'busy', sizes: {}, partial: false}; // export file size per root id (dry-run export)
 
     function fmtBytes(b) {
         if (b < 1024) return b + ' B';
@@ -19,39 +19,38 @@
         return names;
     }
 
-    // expSizeLoad asks the server how big each export file would be: the
-    // files are built as for a real export but not written.
+    // expSizeLoad asks the server how big each export file would be: a dry-run
+    // export builds the files exactly as a real one but writes nothing.
     async function expSizeLoad() {
-        const seq = ++expSizeSeq, ids = expRows().map(n => n.id);
-        expSizes = {}; expSizeErr = false; expSizeBusy = ids.length > 0;
+        const ids = expRows().map(n => n.id);
+        const seq = expSize.seq + 1;
+        expSize = {seq, state: ids.length ? 'busy' : 'ok', sizes: {}, partial: false};
         expSizeRender();
         if (!ids.length) return;
         let res;
         try {
-            const r = await fetch('/api/export/size', {
+            const r = await fetch('/api/export', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ids, names: expNames()})
+                body: JSON.stringify({ids, names: expNames(), dryRun: true})
             });
             res = await r.json();
         } catch (e) { res = {}; }
-        if (seq !== expSizeSeq) return; // the dialog was reopened meanwhile
-        expSizes = res.sizes || {};
-        expSizeErr = !res.sizes; expSizeBusy = false;
+        if (seq !== expSize.seq) return; // the dialog was reopened meanwhile
+        expSize = {seq, state: res.sizes ? 'ok' : 'err', sizes: res.sizes || {}, partial: !!(res.errors && res.errors.length)};
         expRender();
     }
 
-    // expSizeRender shows the total size of the selected sessions.
+    // expSizeRender shows the total size of the selected sessions; sessions
+    // whose file could not be built make it a lower bound.
     function expSizeRender() {
         const el = document.querySelector('#expsize');
-        if (expSizeErr) { el.textContent = ''; return; }
         const sel = expRows().filter(n => expSel.has(n.id));
-        if (!sel.length) { el.textContent = ''; return; }
-        if (expSizeBusy) { el.textContent = tr('exp.size.calc'); return; }
-        const total = sel.reduce((a, n) => a + (expSizes[n.id] || 0), 0);
-        el.textContent = tr('exp.size', {s: fmtBytes(total), n: sel.length});
+        if (expSize.state === 'err' || !sel.length) { el.textContent = ''; return; }
+        if (expSize.state === 'busy') { el.textContent = tr('exp.size.calc'); return; }
+        const total = sel.reduce((a, n) => a + (expSize.sizes[n.id] || 0), 0);
+        const part = sel.some(n => !(n.id in expSize.sizes));
+        el.textContent = tr(part ? 'exp.size.min' : 'exp.size', {s: fmtBytes(total), n: sel.length});
     }
-
-    function expRows() { return expList; }
 
     function expOpen() {
         expList = SHOWN_ROOTS.slice();
@@ -81,7 +80,7 @@
         document.querySelector('#explist').innerHTML = rows.length ? rows.map(n => {
             const nm = SNAME[n.id] || (n.agent ? displayTitle(n.title, n.agent) : n.title);
             const sub = (CHK.marked.has(n.id) ? '★ ' : '') + (n.children.length ? tr('exp.subs', {n: n.children.length}) + ' · ' : '') + when(n.updated)
-                + (n.id in expSizes ? ' · ' + fmtBytes(expSizes[n.id]) : '');
+                + (n.id in expSize.sizes ? ' · ' + fmtBytes(expSize.sizes[n.id]) : '');
             return `<label class="ovl-item"><input type="checkbox" data-id="${esc(n.id)}"${expSel.has(n.id) ? ' checked' : ''}><span>${esc(nm)}</span><span class="sub">${esc(sub)}</span></label>`;
         }).join('') : `<div class="empty">${esc(tr('exp.empty'))}</div>`;
         document.querySelectorAll('#explist input').forEach(cb => cb.addEventListener('change', () => {

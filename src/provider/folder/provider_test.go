@@ -253,18 +253,17 @@ func TestRoundTripSegmentsAndContext(t *testing.T) {
 // Exports written before segs and contexts existed still load, without them.
 func TestOldExportHasNoSegmentsOrContext(t *testing.T) {
 	dir := t.TempDir()
-	f, err := Collect(src{}, tree(), nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(f.Contexts) != 0 || f.Sessions["root"].Segs != nil {
-		t.Fatalf("plain source must add neither: %+v", f)
-	}
-	if _, err := Write(dir, f); err != nil {
+	old := `{"version":1,"exportedAt":1,"source":"claude",
+		"tree":{"id":"root","title":"t","updated":9,"children":[]},
+		"sessions":{"root":{"prompt":["hi"],"calls":[{"mid":"m-root","time":5,"in":10}]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "root.json"), []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p := New()
 	p.SetDataPath(dir)
+	if nodes, err := p.BuildTree(0); err != nil || len(nodes) != 1 {
+		t.Fatalf("tree: %v %v", nodes, err)
+	}
 	if segs, err := p.SessionSegments("root"); err != nil || segs != nil {
 		t.Fatalf("segs: %v %v", segs, err)
 	}

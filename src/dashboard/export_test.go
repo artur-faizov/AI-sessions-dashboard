@@ -107,14 +107,14 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
-// The size estimate is the exact size of the file an export then writes.
+// A dry run writes nothing and tells the exact size of the file an export then writes.
 func TestExportSizeMatchesFile(t *testing.T) {
 	p, fp := exportFixture(t)
 	srv := apiServerWith(t, []provider.Provider{p, fp})
 	ids := []string{"alpha:s1", "alpha:nope"}
 	names := map[string]string{"alpha:s1": "renamed"}
-	body, _ := json.Marshal(map[string]any{"ids": ids, "names": names})
-	code, res := httpPost(t, srv.URL+"/api/export/size", string(body))
+	body, _ := json.Marshal(map[string]any{"ids": ids, "names": names, "dryRun": true})
+	code, res := httpPost(t, srv.URL+"/api/export", string(body))
 	if code != 200 {
 		t.Fatalf("status %d: %v", code, res)
 	}
@@ -123,6 +123,9 @@ func TestExportSizeMatchesFile(t *testing.T) {
 		t.Fatalf("size: %v", res)
 	}
 	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("a dry run must write nothing")
+	}
 	body, _ = json.Marshal(map[string]any{"ids": ids, "dir": dir, "names": names})
 	httpPost(t, srv.URL+"/api/export", string(body))
 	info, err := os.Stat(filepath.Join(dir, "s1.json"))
