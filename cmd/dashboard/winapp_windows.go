@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && winapp
 
 package main
 
@@ -10,16 +10,11 @@ import (
 	"github.com/artur-faizov/token-monitor/src/winapp"
 )
 
-// windowApp is set by the installer build (Makefile windows-installer:
-// -H windowsgui -X main.windowApp=1): the dashboard runs as an app in its own
-// window, one instance per user, and quits when the window closes. The plain
-// console build (CLI, JetBrains plugin) leaves it empty.
-var windowApp string
-
+// Only in the installer's build (Makefile windows-app: -tags winapp
+// -H windowsgui): the dashboard runs as an app in its own window, one
+// instance per user, and quits when the window closes. The plain console
+// build (CLI, JetBrains plugin) has none of it.
 func init() {
-	if windowApp == "" {
-		return
-	}
 	if len(os.Args) > 1 && os.Args[1] == "statusline" {
 		return
 	}

@@ -79,7 +79,7 @@ jobs:
         run: |
           $env:CGO_ENABLED = "0"
           # same flags as make windows-installer: the windowed, single-instance app
-          go build -trimpath -ldflags "-s -w -H windowsgui -X main.windowApp=1" -o dist/dashboard.exe ./cmd/dashboard
+          go build -trimpath -tags winapp -ldflags "-s -w -H windowsgui" -o dist/dashboard.exe ./cmd/dashboard
           if ($LASTEXITCODE) { exit 1 }
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }

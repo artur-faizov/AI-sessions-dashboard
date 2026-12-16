@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && winapp
 
 // Package winapp is the Windows app shell: the dashboard in its own window
 // (WebView2, part of Windows 10/11), one instance per user, and the process
@@ -49,37 +49,33 @@ var (
 // held for the whole life of the process: its existence means "running".
 var instanceMutex windows.Handle
 
-// Claim makes this process the only app instance. If another one is
-// running, it brings that one's window to the front and returns false: the
-// caller should exit. A previous instance that is still shutting down (an
-// update restart) is waited for.
+// Claim makes this process the only app instance. The named mutex exists
+// while any instance holds a handle to it, so "already exists" means another
+// one runs (or is still starting, or exiting after an update). Until the
+// deadline: if its window shows up, bring it to the front and return false
+// (the caller exits); if the mutex goes away, take it and return true.
 func Claim() bool {
 	name, _ := windows.UTF16PtrFromString(mutexName)
-	h, err := windows.CreateMutex(nil, false, name)
-	if h == 0 {
-		return true // no mutex, no single-instance guard; better than not starting
-	}
-	if err != windows.ERROR_ALREADY_EXISTS {
-		instanceMutex = h
-		return true
-	}
 	deadline := time.Now().Add(waitFirst)
-	for time.Now().Before(deadline) {
-		if hwnd := findWindow(); hwnd != 0 {
-			activate(hwnd)
-			windows.CloseHandle(h)
-			return false
+	for {
+		h, err := windows.CreateMutex(nil, false, name)
+		if h == 0 {
+			return true // no mutex, no single-instance guard; better than not starting
 		}
-		// the other instance may be exiting (window gone, mutex not yet freed)
-		ev, _ := windows.WaitForSingleObject(h, 200)
-		if ev == windows.WAIT_OBJECT_0 || ev == windows.WAIT_ABANDONED {
-			instanceMutex = h
+		if err != windows.ERROR_ALREADY_EXISTS {
+			instanceMutex = h // held until the process exits
 			return true
 		}
+		windows.CloseHandle(h)
+		if hwnd := findWindow(); hwnd != 0 {
+			activate(hwnd)
+			return false
+		}
+		if time.Now().After(deadline) {
+			return false // running but never showed a window: no second server
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	// running but never showed a window: don't start a second server
-	windows.CloseHandle(h)
-	return false
 }
 
 func findWindow() uintptr {
@@ -103,7 +99,9 @@ func activate(hwnd uintptr) {
 // thread (runtime.LockOSThread in an init): WebView2 and the window live there.
 func Window(pageURL string, stopped <-chan struct{}) {
 	// sharp text on scaled displays (otherwise Windows stretches a 96-dpi bitmap)
-	procSetProcessDpiAwarenessContext.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+	if procSetProcessDpiAwarenessContext.Find() == nil { // Windows 10 1703+
+		procSetProcessDpiAwarenessContext.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+	}
 
 	// The profile folder goes in through the environment, which WebView2 reads
 	// itself and which wins over the argument: go-webview2 passes the path as
@@ -123,6 +121,7 @@ func Window(pageURL string, stopped <-chan struct{}) {
 			Center: true,
 		},
 	})
+	os.Unsetenv("WEBVIEW2_USER_DATA_FOLDER") // not for the browser or an update restart
 	if wv == nil {
 		messageBox("AI Sessions Dashboard needs the Microsoft Edge WebView2 Runtime, " +
 			"which is part of Windows 10 and 11. Install it from " +
@@ -175,8 +174,10 @@ func openExternal(u string) {
 // smaller screens.
 func windowSize() (uint, uint) {
 	scale := 1.0
-	if dpi, _, _ := procGetDpiForSystem.Call(); dpi != 0 {
-		scale = float64(dpi) / 96
+	if procGetDpiForSystem.Find() == nil { // Windows 10 1607+
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi != 0 {
+			scale = float64(dpi) / 96
+		}
 	}
 	w, h := uint(1440*scale), uint(900*scale)
 	var r struct{ Left, Top, Right, Bottom int32 }

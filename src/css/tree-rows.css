@@ -1,7 +1,8 @@
         /* contents: tree-row cells: title, rename, badges, value columns and bars; tree header, project picker, simple-mode button */
         .node .ttl {
             position: relative;
-            flex: 1;
+            /* basis auto, not 0: with 0 the title is squeezed before the model badge */
+            flex: 1 1 auto;
             min-width: 60px;
             font-weight: 500;
             overflow: hidden;
