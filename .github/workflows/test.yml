@@ -1,0 +1,29 @@
+# On every push to any branch and every pull request: vet, Go tests, JS tests
+# (the UI smoke test included). About a minute; a red run blocks nothing by
+# itself but shows on the commit and the PR.
+name: test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: go vet ./...
+      - run: go test ./...
+      - run: node --test test/*.test.mjs

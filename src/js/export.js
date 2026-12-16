@@ -52,6 +52,8 @@
         el.textContent = tr(part ? 'exp.size.min' : 'exp.size', {s: fmtBytes(total), n: sel.length});
     }
 
+    function expRows() { return expList; }
+
     function expOpen() {
         expList = SHOWN_ROOTS.slice();
         const rows = expRows();
