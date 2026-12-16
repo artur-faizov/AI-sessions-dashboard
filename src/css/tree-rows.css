@@ -1,8 +1,9 @@
         /* contents: tree-row cells: title, rename, badges, value columns and bars; tree header, project picker, simple-mode button */
         .node .ttl {
             position: relative;
-            flex: 1;
-            min-width: 180px;
+            /* basis auto, not 0: with 0 the title is squeezed before the model badge */
+            flex: 1 1 auto;
+            min-width: 60px;
             font-weight: 500;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -66,6 +67,14 @@
             background: var(--ctl2);
             color: var(--dim);
             white-space: nowrap
+        }
+
+        /* on a narrow tree the model name gives way before the session title */
+        .node > .badge {
+            flex-shrink: 1000;
+            min-width: 24px;
+            overflow: hidden;
+            text-overflow: ellipsis
         }
 
         .badge.agent {

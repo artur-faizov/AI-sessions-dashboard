@@ -78,7 +78,8 @@ jobs:
       - name: Build installer
         run: |
           $env:CGO_ENABLED = "0"
-          go build -trimpath -ldflags "-s -w" -o dist/dashboard.exe ./cmd/dashboard
+          # same flags as make windows-installer: the windowed, single-instance app
+          go build -trimpath -tags winapp -ldflags "-s -w -H windowsgui" -o dist/dashboard.exe ./cmd/dashboard
           if ($LASTEXITCODE) { exit 1 }
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
@@ -103,8 +104,22 @@ jobs:
 
           $env:NO_BROWSER = "1"
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
-          $up = WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30
+          # 127.0.0.1, not localhost: the app listens on IPv4 only and localhost tries ::1 first (slow on runners)
+          $t0 = Get-Date
+          $up = WaitFor { try { (Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 90
+          Write-Host ("first start answered after {0:n0} s" -f ((Get-Date) - $t0).TotalSeconds)
+          if (-not $up) {
+            Write-Host "app exited: $($p.HasExited) code: $(if ($p.HasExited) { $p.ExitCode })"
+            Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -ge 8787 | Format-Table LocalPort, OwningProcess
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'dashboard|msedgewebview2' } | Format-Table ProcessId, ParentProcessId, Name
+          }
           Assert $up "dashboard answers 200 on :8787"
+
+          # a second launch brings the running app forward and exits: no second server
+          $p2 = Start-Process $exe -PassThru
+          Assert (WaitFor { $p2.HasExited } 15) "second launch exits"
+          Assert (-not $p.HasExited) "first instance still running"
+          Assert (@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe }).Count -eq 1) "one instance"
 
           # reinstall over the running app (upgrade path): the setup must stop it and replace the exe
           Start-Process dist\ai-sessions-dashboard-setup.exe -ArgumentList "/S" -Wait
@@ -112,7 +127,7 @@ jobs:
           Assert (Test-Path $exe) "exe still installed after upgrade"
 
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
-          Assert (WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30) "dashboard up again"
+          Assert (WaitFor { try { (Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30) "dashboard up again"
 
           # uninstall with the app running: the uninstaller must stop it; it re-runs itself
           # from %TEMP%, so wait for the files to go rather than for the process

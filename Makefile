@@ -36,8 +36,11 @@ endif
 VERSION ?= $(shell sed -n 's/^var Version = "\(.*\)"/\1/p' src/dashboard/run.go)
 
 LDFLAGS := -trimpath -ldflags "-s -w"
+# The installed Windows app: no console, its own window, one instance (src/winapp).
+# The winapp tag keeps WebView2 out of the plain dashboard.exe (CLI, IDE plugin).
+WINAPP_FLAGS := -trimpath -tags winapp -ldflags "-s -w -H windowsgui"
 
-.PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
+.PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install windows-app windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
 
 build:
 	@mkdir -p $(DIST)
@@ -82,10 +85,14 @@ mac-app-install: mac-app
 # Windows setup (per-user, Start-menu shortcut, uninstaller): needs NSIS's makensis
 # (apt-get install nsis / brew install makensis).
 
-windows-installer:
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(DIST)/dashboard.exe ./cmd/dashboard
-	makensis -V2 -DVERSION=$(VERSION) -DEXE=$(CURDIR)/$(DIST)/dashboard.exe \
+# The app exe alone (try it without installing): dist/windows-app/dashboard.exe.
+# Its own folder: dist/dashboard.exe stays the console build the release and
+# the IDE plugin ship.
+windows-app:
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(WINAPP_FLAGS) -o $(DIST)/windows-app/dashboard.exe ./cmd/dashboard
+
+windows-installer: windows-app
+	makensis -V2 -DVERSION=$(VERSION) -DEXE=$(CURDIR)/$(DIST)/windows-app/dashboard.exe \
 		-DOUTFILE=$(CURDIR)/$(DIST)/ai-sessions-dashboard-setup.exe scripts/windows-installer.nsi
 	@echo "Built $(DIST)/ai-sessions-dashboard-setup.exe ($(VERSION))"
 

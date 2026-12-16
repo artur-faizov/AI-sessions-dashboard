@@ -263,3 +263,57 @@ func TestRunUnknownProviderExits(t *testing.T) {
 		t.Fatalf("stderr %q", errOut)
 	}
 }
+
+// withAppWindow sets AppWindow for one test.
+func withAppWindow(t *testing.T, f func(url string, stopped <-chan struct{})) {
+	t.Helper()
+	old := AppWindow
+	AppWindow = f
+	t.Cleanup(func() { AppWindow = old })
+}
+
+func TestRunAppWindowClosedStopsServer(t *testing.T) {
+	t.Setenv("PORT", "0")
+	t.Setenv("NO_BROWSER", "")
+	t.Setenv("PROVIDER", "")
+	var status int
+	withAppWindow(t, func(url string, stopped <-chan struct{}) {
+		// the page is served while the window is open; returning = the user closed it
+		if r, err := http.Get(url + "/api/db"); err == nil {
+			status = r.StatusCode
+			r.Body.Close()
+		}
+	})
+	h, ln := startRun(t, runProviders(), nil)
+	<-h.done
+	if h.code != 0 {
+		t.Fatalf("exit code %d", h.code)
+	}
+	if status != 200 {
+		t.Fatalf("page status while the window was open: %d", status)
+	}
+	if c, err := net.Dial("tcp", ln.Addr().String()); err == nil {
+		c.Close()
+		t.Fatal("server still listening after the window closed")
+	}
+}
+
+func TestRunAppWindowClosesWhenServerStops(t *testing.T) {
+	t.Setenv("PORT", "0")
+	t.Setenv("NO_BROWSER", "")
+	t.Setenv("PROVIDER", "")
+	closed := make(chan struct{})
+	withAppWindow(t, func(url string, stopped <-chan struct{}) {
+		<-stopped // e.g. an update shut the server down
+		close(closed)
+	})
+	h, _ := startRun(t, runProviders(), nil)
+	if _, code := h.stop(); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("window not told to close when the server stopped")
+	}
+}

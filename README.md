@@ -68,6 +68,9 @@ Run the setup: it installs for your user only (no admin rights) and adds a Start
 shortcut; remove it in *Apps & features*. If SmartScreen warns, click *More info* →
 *Run anyway*.
 
+It runs as an app in its own window: starting it again brings that window to the front,
+and closing the window stops the dashboard.
+
 </details>
 
 <details>

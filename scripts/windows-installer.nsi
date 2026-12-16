@@ -98,5 +98,8 @@ Section "Uninstall"
   Delete "$INSTDIR\AppIcon.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
+  ; the app window's WebView2 profile (src/winapp: cache, local storage)
+  RMDir /r "$LOCALAPPDATA\${APPNAME}\WebView2"
+  RMDir "$LOCALAPPDATA\${APPNAME}"
   DeleteRegKey HKCU "${UNINSTKEY}"
 SectionEnd
