@@ -36,8 +36,10 @@ endif
 VERSION ?= $(shell sed -n 's/^var Version = "\(.*\)"/\1/p' src/dashboard/run.go)
 
 LDFLAGS := -trimpath -ldflags "-s -w"
+# The installed Windows app: no console, its own window, one instance (src/winapp)
+WINAPP_LDFLAGS := -trimpath -ldflags "-s -w -H windowsgui -X main.windowApp=1"
 
-.PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
+.PHONY: build build-all idea-plugin linux-deb mac-app mac-app-zip mac-app-install windows-app windows-installer test dev clean copilot-otel-enable copilot-otel-status copilot-otel-disable
 
 build:
 	@mkdir -p $(DIST)
@@ -82,9 +84,13 @@ mac-app-install: mac-app
 # Windows setup (per-user, Start-menu shortcut, uninstaller): needs NSIS's makensis
 # (apt-get install nsis / brew install makensis).
 
+# Just the app exe, to try it without installing: dist/windows-app/dashboard.exe
+windows-app:
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(WINAPP_LDFLAGS) -o $(DIST)/windows-app/dashboard.exe ./cmd/dashboard
+
 windows-installer:
 	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(DIST)/dashboard.exe ./cmd/dashboard
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build $(WINAPP_LDFLAGS) -o $(DIST)/dashboard.exe ./cmd/dashboard
 	makensis -V2 -DVERSION=$(VERSION) -DEXE=$(CURDIR)/$(DIST)/dashboard.exe \
 		-DOUTFILE=$(CURDIR)/$(DIST)/ai-sessions-dashboard-setup.exe scripts/windows-installer.nsi
 	@echo "Built $(DIST)/ai-sessions-dashboard-setup.exe ($(VERSION))"

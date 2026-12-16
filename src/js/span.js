@@ -84,7 +84,10 @@
             sb.style.left = `calc(${b}% - max(${b - a}%, 4px))`;
             sb.title = spanText(ss.created, ss.updated || ss.created);
         }
-        document.querySelector('#spannow').style.left = pct(now) + '%';
+        // "now" off the shown range (an earlier period) would stretch the page sideways
+        const nowEl = document.querySelector('#spannow'), nowPct = pct(now);
+        nowEl.hidden = !(nowPct >= 0 && nowPct <= 100);
+        nowEl.style.left = nowPct + '%';
         placeSpanSel(view);
         const range = spanText(SPAN.from, SPAN.to);
         document.querySelector('#spansel').title = range;

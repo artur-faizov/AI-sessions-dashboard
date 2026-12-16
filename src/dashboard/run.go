@@ -27,6 +27,13 @@ var (
 	mainLn  net.Listener // its listener, for tests to read the bound port
 )
 
+// AppWindow, when set (the Windows app build), shows the dashboard in its own
+// window instead of the browser. Run calls it on the calling goroutine once
+// the server listens; it must return when the user closes the window or when
+// stopped is closed (the server stopped, e.g. for an update), and Run then
+// stops the server: one process, one window, closing it quits.
+var AppWindow func(url string, stopped <-chan struct{})
+
 var portTries = 20 // ports tried on "address already in use": PORT, PORT+1, …
 
 // runningServer returns the server started by Run and its listener (nil until serving).
@@ -98,7 +105,7 @@ func Run(providers []provider.Provider, args []string) int {
 		}
 	}
 
-	if os.Getenv("NO_BROWSER") == "" {
+	if os.Getenv("NO_BROWSER") == "" && AppWindow == nil {
 		time.AfterFunc(500*time.Millisecond, func() { openBrowser(url) })
 	}
 
@@ -118,7 +125,18 @@ func Run(providers []provider.Provider, args []string) int {
 		<-done
 		srv.Shutdown(context.Background())
 	}()
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+	var serveErr error
+	if AppWindow == nil {
+		serveErr = srv.Serve(ln)
+	} else {
+		errc := make(chan error, 1)
+		stopped := make(chan struct{})
+		go func() { errc <- srv.Serve(ln); close(stopped) }()
+		AppWindow(url, stopped)
+		srv.Shutdown(context.Background())
+		serveErr = <-errc
+	}
+	if err := serveErr; err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		return 1
 	}

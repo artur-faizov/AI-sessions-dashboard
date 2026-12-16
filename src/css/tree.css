@@ -305,7 +305,8 @@
             padding: 4px 6px;
             border-radius: 6px;
             cursor: pointer;
-            flex-wrap: wrap;
+            /* one line per session at any width: the title and the model give way, the numbers stay */
+            flex-wrap: nowrap;
             margin-bottom: 1px
         }
 
