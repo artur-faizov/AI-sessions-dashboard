@@ -20,7 +20,11 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.5.1</b></p>
+  <change-notes><![CDATA[<p><b>3.5.2</b></p>
+    <ul>
+      <li>A new version is announced in a thin orange strip above the header, easy to notice; click it to update</li>
+    </ul>
+    <p><b>3.5.1</b></p>
     <ul>
       <li>Explicitly linked Claude Code sessions appear under the Codex session that launched them</li>
       <li>When sessions have task tags, you can switch between grouping by project and grouping by task across projects</li>
