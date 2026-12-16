@@ -1,0 +1,52 @@
+# On every push to any branch: vet, Go tests, JS tests (the UI smoke test
+# included). On master, once they pass: when the Version in run.go has no tag
+# yet, tag it and start the release (release.yml). Only a green master is tagged.
+name: test
+
+on:
+  push:
+    branches: ["**"]
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: go vet ./...
+      - run: go test ./...
+      - run: node --test test/*.test.mjs
+
+  tag:
+    needs: test
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+      actions: write  # start release.yml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag a new version and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^var Version = "\(.*\)"/\1/p' src/dashboard/run.go)
+          tag="v$v"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists: nothing to release"; exit 0
+          fi
+          grep -qx "pluginVersion=$v" idea-plugin/gradle.properties || { echo "pluginVersion != $v"; exit 1; }
+          git tag "$tag" && git push origin "$tag"
+          # a tag pushed with the workflow token starts no workflow: start it by hand
+          gh workflow run release.yml --ref "$tag" -f tag="$tag" -f full=true

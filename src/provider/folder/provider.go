@@ -20,9 +20,14 @@ type Provider struct {
 	cache  map[string]cachedFile
 	byID   map[string]*SessionData
 	byMsg  map[string]*provider.TriggerResp
+	byCtx  map[string]*provider.ContextResp
 }
 
-var _ provider.Provider = (*Provider)(nil)
+var (
+	_ provider.Provider        = (*Provider)(nil)
+	_ provider.SegmentProvider = (*Provider)(nil)
+	_ provider.ContextProvider = (*Provider)(nil)
+)
 
 type cachedFile struct {
 	mtime, size int64
@@ -69,7 +74,7 @@ func (p *Provider) SetDataPath(path string) error {
 	defer p.mu.Unlock()
 	p.path = path
 	p.cache = map[string]cachedFile{}
-	p.byID, p.byMsg = nil, nil
+	p.byID, p.byMsg, p.byCtx = nil, nil, nil
 	if path != "" {
 		p.remember(path)
 	}
@@ -135,13 +140,16 @@ func (p *Provider) load() ([]*File, error) {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Tree.Updated > files[j].Tree.Updated })
-	p.byID, p.byMsg = map[string]*SessionData{}, map[string]*provider.TriggerResp{}
+	p.byID, p.byMsg, p.byCtx = map[string]*SessionData{}, map[string]*provider.TriggerResp{}, map[string]*provider.ContextResp{}
 	for _, f := range files {
 		for id, d := range f.Sessions {
 			p.byID[id] = d
 		}
 		for mid, t := range f.Triggers {
 			p.byMsg[mid] = t
+		}
+		for mid, c := range f.Contexts {
+			p.byCtx[mid] = c
 		}
 	}
 	return files, nil
@@ -275,4 +283,25 @@ func (p *Provider) CallTrigger(mid string) (*provider.TriggerResp, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.byMsg[mid], nil
+}
+
+// SessionSegments returns the exported tool, human-wait and subagent spans;
+// nil when the export has none, which leaves the calls view without them.
+func (p *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
+	d, err := p.session(sid)
+	if err != nil {
+		return nil, err
+	}
+	return d.Segs, nil
+}
+
+// CallContext returns the exported context composition of a call; nil, nil
+// when the export has none for it (other calls, or older exports).
+func (p *Provider) CallContext(mid string) (*provider.ContextResp, error) {
+	if _, err := p.load(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.byCtx[mid], nil
 }

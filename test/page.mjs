@@ -55,6 +55,10 @@ export function runMain(ctx) {
 // --- a minimal DOM / fetch stub to boot the page in tests ---
 // boot(routes, extra) runs the main scripts with fetch answering routes
 // ({url: body | async () => body}); extra adds globals (localStorage…).
+// ctx.listeners holds every listener the scripts added, for smoke tests.
+
+// listeners every addEventListener of the current boot recorded: [{on, type, fn}]
+let LISTENERS = [];
 
 class El {
     constructor(name) {
@@ -72,8 +76,12 @@ class El {
     }
     get innerHTML() { return this._html; }
     set innerHTML(v) { this._html = String(v); this.writes++; }
-    addEventListener() {}
+    addEventListener(type, fn) { LISTENERS.push({on: this.name, type, fn}); }
     setAttribute(k, v) { (this.attrs ||= {})[k] = String(v); }
+    getAttribute(k) { return this.attrs?.[k] ?? null; }
+    closest() { return null; }
+    matches() { return false; }
+    contains() { return false; }
     scrollIntoView() {}
     querySelector() { return null; }
     querySelectorAll() { return []; }
@@ -81,6 +89,7 @@ class El {
 }
 
 export function boot(routes = {}, extra = {}) {
+    const listeners = LISTENERS = [];
     const els = new Map();
     const el = sel => {
         if (!els.has(sel)) els.set(sel, new El(sel));
@@ -92,11 +101,11 @@ export function boot(routes = {}, extra = {}) {
         body: new El('body'),
         querySelector: sel => sel === '#tree .rninput' ? null : el(sel),
         querySelectorAll: () => [],
-        addEventListener() {},
+        addEventListener: (type, fn) => listeners.push({on: 'document', type, fn}),
         createElement: name => {
             const e = new El(name);
             e.on = {};
-            e.addEventListener = (t, fn) => { e.on[t] = fn; };
+            e.addEventListener = (t, fn) => { e.on[t] = fn; listeners.push({on: name, type: t, fn}); };
             e.focus = () => {};
             e.remove = () => {};
             return e;
@@ -119,9 +128,9 @@ export function boot(routes = {}, extra = {}) {
         locale: () => 'en-US',
     };
     const ctx = {
-        document, fetch, I18N, fetchLog, els,
+        document, fetch, I18N, fetchLog, els, listeners,
         routes: rmap,
-        window: {addEventListener() {}},
+        window: {addEventListener: (type, fn) => listeners.push({on: 'window', type, fn})},
         matchMedia: () => ({matches: false, addEventListener() {}}),
         CSS: {escape: s => s},
         setInterval: () => 0,

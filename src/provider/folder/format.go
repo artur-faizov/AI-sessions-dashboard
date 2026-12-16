@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,7 +15,8 @@ import (
 	"github.com/artur-faizov/token-monitor/src/provider"
 )
 
-// Version is the export file format version.
+// Version is the export file format version. Fields added later (segs,
+// contexts) are optional, so files with and without them share version 1.
 const Version = 1
 
 // SourceName is the Source label imported sessions carry in the tree.
@@ -29,12 +31,16 @@ type File struct {
 	Names      map[string]string                `json:"names,omitempty"`    // local renames: session id -> name
 	Sessions   map[string]*SessionData          `json:"sessions"`           // per session id, root and descendants
 	Triggers   map[string]*provider.TriggerResp `json:"triggers,omitempty"` // by message id
+	Contexts   map[string]*provider.ContextResp `json:"contexts,omitempty"` // context composition, by message id
 }
 
 // SessionData is the per-session payload behind /api/prompt and /api/calls.
+// Segs are the tool, human-wait and subagent spans of the calls view; exports
+// from sources without them, or written before the field existed, have none.
 type SessionData struct {
 	Prompt []string           `json:"prompt"`
 	Calls  []provider.CallRec `json:"calls"`
+	Segs   []provider.Seg     `json:"segs,omitempty"`
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
@@ -43,12 +49,14 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 func FileName(id string) string { return unsafeName.ReplaceAllString(id, "_") + ".json" }
 
 // Collect builds the export File for root from the source provider: calls,
-// prompt texts and triggers for root and every descendant. names are the local
-// renames, filtered to the exported sessions.
+// prompt texts, triggers, segments and first-call context composition for root
+// and every descendant (segments and context only when the source can tell
+// them). names are the local renames, filtered to the exported sessions.
 func Collect(src provider.Provider, root *provider.SessionNode, names map[string]string, nowMS int64) (*File, error) {
 	f := &File{
 		Version: Version, ExportedAt: nowMS, Source: src.Name(), Tree: root,
 		Sessions: map[string]*SessionData{}, Triggers: map[string]*provider.TriggerResp{},
+		Contexts: map[string]*provider.ContextResp{},
 	}
 	var walk func(n *provider.SessionNode) error
 	walk = func(n *provider.SessionNode) error {
@@ -60,8 +68,20 @@ func Collect(src provider.Provider, root *provider.SessionNode, names map[string
 		if err != nil {
 			return fmt.Errorf("prompt of %s: %w", n.ID, err)
 		}
-		f.Sessions[n.ID] = &SessionData{Prompt: prompt, Calls: calls}
+		d := &SessionData{Prompt: prompt, Calls: calls}
+		if sp, ok := src.(provider.SegmentProvider); ok {
+			if d.Segs, err = sp.SessionSegments(n.ID); err != nil {
+				return fmt.Errorf("segments of %s: %w", n.ID, err)
+			}
+			for i := range d.Segs {
+				d.Segs[i].Run = false // nothing runs in an export
+			}
+		}
+		f.Sessions[n.ID] = d
 		if err := collectTriggers(src, n.ID, calls, f.Triggers); err != nil {
+			return err
+		}
+		if err := collectContext(src, calls, f.Contexts); err != nil {
 			return err
 		}
 		if nm := names[n.ID]; nm != "" {
@@ -116,6 +136,42 @@ func collectTriggers(src provider.Provider, sid string, calls []provider.CallRec
 	return nil
 }
 
+// collectContext adds the context composition of a session's first call to
+// into when the source can tell it. Sources answer only for a session's first
+// call, so that is the only one asked. A stored composition cannot be
+// re-captured from the export, so Capturable is cleared.
+func collectContext(src provider.Provider, calls []provider.CallRec, into map[string]*provider.ContextResp) error {
+	cp, ok := src.(provider.ContextProvider)
+	if !ok || len(calls) == 0 {
+		return nil
+	}
+	c, err := cp.CallContext(calls[0].Mid)
+	if err != nil {
+		return fmt.Errorf("context of %s: %w", calls[0].Mid, err)
+	}
+	if c != nil {
+		cc := *c
+		cc.Capturable = false
+		into[calls[0].Mid] = &cc
+	}
+	return nil
+}
+
+// encode writes f in the export file encoding, shared by Write and Size.
+func encode(w io.Writer, f *File) error { return json.NewEncoder(w).Encode(f) }
+
+// countWriter counts the bytes written to it.
+type countWriter struct{ n int64 }
+
+func (c *countWriter) Write(b []byte) (int, error) { c.n += int64(len(b)); return len(b), nil }
+
+// Size is the exact number of bytes Write would store for f.
+func Size(f *File) (int64, error) {
+	c := &countWriter{}
+	err := encode(c, f)
+	return c.n, err
+}
+
 // ErrExists is returned by Write when the target file is already there.
 var ErrExists = errors.New("file already exists")
 
@@ -133,7 +189,7 @@ func Write(dir string, f *File) (string, error) {
 	if err != nil {
 		return path, err
 	}
-	if err := json.NewEncoder(out).Encode(f); err != nil {
+	if err := encode(out, f); err != nil {
 		out.Close()
 		os.Remove(path)
 		return path, err

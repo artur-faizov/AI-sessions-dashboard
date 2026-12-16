@@ -21,7 +21,8 @@ type exportErr struct {
 
 // postExport writes one file per requested top-level session (subagents
 // included) into dir. Existing files are never overwritten: they are reported
-// as skipped. Content-Type must be application/json, which a cross-site form
+// as skipped. With dryRun nothing is written and no dir is needed: the reply
+// tells each file's exact size instead. Content-Type must be application/json, which a cross-site form
 // cannot send without a CORS preflight.
 func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -29,12 +30,17 @@ func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		IDs   []string          `json:"ids"`
-		Dir   string            `json:"dir"`
-		Names map[string]string `json:"names"`
+		IDs    []string          `json:"ids"`
+		Dir    string            `json:"dir"`
+		Names  map[string]string `json:"names"`
+		DryRun bool              `json:"dryRun"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
+		return
+	}
+	if body.DryRun {
+		s.exportSizes(w, body.IDs, body.Names)
 		return
 	}
 	dir := provider.ExpandUser(strings.TrimSpace(body.Dir))
@@ -46,44 +52,12 @@ func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no sessions selected"})
 		return
 	}
-	now := time.Now().UnixMilli()
-	// each provider's tree is built once, on the first id that names it
-	roots := map[provider.Provider]map[string]*provider.SessionNode{}
 	written, skipped, failed := []string{}, []string{}, []exportErr{}
-	for _, id := range body.IDs {
-		p, raw := s.route(id)
-		if p == nil {
-			failed = append(failed, exportErr{id, "unknown provider in id"})
-			continue
+	s.collectRoots(body.IDs, body.Names, func(id string, f *folder.File, err error) {
+		if err == nil {
+			_, err = folder.Write(dir, f)
 		}
-		byID, seen := roots[p]
-		if !seen {
-			byID = map[string]*provider.SessionNode{}
-			roots[p] = byID
-			if err := p.Available(); err != nil {
-				failed = append(failed, exportErr{id, err.Error()})
-				continue
-			}
-			nodes, err := p.BuildTree(now)
-			if err != nil {
-				failed = append(failed, exportErr{id, err.Error()})
-				continue
-			}
-			for _, n := range nodes {
-				byID[n.ID] = n
-			}
-		}
-		root := byID[raw]
-		if root == nil {
-			failed = append(failed, exportErr{id, "not a top-level session"})
-			continue
-		}
-		f, err := folder.Collect(p, root, ownNames(p.Name(), body.Names), now)
-		if err != nil {
-			failed = append(failed, exportErr{id, err.Error()})
-			continue
-		}
-		switch _, err := folder.Write(dir, f); {
+		switch {
 		case errors.Is(err, folder.ErrExists):
 			skipped = append(skipped, id)
 		case err != nil:
@@ -91,11 +65,72 @@ func (s *server) postExport(w http.ResponseWriter, r *http.Request) {
 		default:
 			written = append(written, id)
 		}
-	}
+	})
 	if fp, ok := findProvider(s.providers, folder.SourceName).(interface{ Remember(string) }); ok {
 		fp.Remember(dir)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": len(failed) == 0, "dir": dir, "written": written, "skipped": skipped, "errors": failed})
+}
+
+// collectRoots builds the export file of every top-level session in ids and
+// hands it to fn, or the error that kept it from being built. Each provider's
+// tree is built once, on the first id that names it.
+func (s *server) collectRoots(ids []string, names map[string]string, fn func(id string, f *folder.File, err error)) {
+	now := time.Now().UnixMilli()
+	roots := map[provider.Provider]map[string]*provider.SessionNode{}
+	treeErr := map[provider.Provider]error{}
+	for _, id := range ids {
+		p, raw := s.route(id)
+		if p == nil {
+			fn(id, nil, errors.New("unknown provider in id"))
+			continue
+		}
+		byID, seen := roots[p]
+		if !seen {
+			byID = map[string]*provider.SessionNode{}
+			roots[p] = byID
+			if err := p.Available(); err != nil {
+				treeErr[p] = err
+			} else if nodes, err := p.BuildTree(now); err != nil {
+				treeErr[p] = err
+			} else {
+				for _, n := range nodes {
+					byID[n.ID] = n
+				}
+			}
+		}
+		if err := treeErr[p]; err != nil {
+			fn(id, nil, err)
+			continue
+		}
+		root := byID[raw]
+		if root == nil {
+			fn(id, nil, errors.New("not a top-level session"))
+			continue
+		}
+		f, err := folder.Collect(p, root, ownNames(p.Name(), names), now)
+		fn(id, f, err)
+	}
+}
+
+// exportSizes replies with the size each export file would take, built
+// exactly as for an export but only measured.
+func (s *server) exportSizes(w http.ResponseWriter, ids []string, names map[string]string) {
+	sizes, failed := map[string]int64{}, []exportErr{}
+	var total int64
+	s.collectRoots(ids, names, func(id string, f *folder.File, err error) {
+		var n int64
+		if err == nil {
+			n, err = folder.Size(f)
+		}
+		if err != nil {
+			failed = append(failed, exportErr{id, err.Error()})
+			return
+		}
+		sizes[id] = n
+		total += n
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": len(failed) == 0, "sizes": sizes, "total": total, "errors": failed})
 }
 
 // ownNames keeps the local renames of prov's sessions, keyed by their own ids

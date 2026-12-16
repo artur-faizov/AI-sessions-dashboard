@@ -106,3 +106,34 @@ func TestBrowse(t *testing.T) {
 		t.Fatalf("missing dir: want 400, got %d", code)
 	}
 }
+
+// A dry run writes nothing and tells the exact size of the file an export then writes.
+func TestExportSizeMatchesFile(t *testing.T) {
+	p, fp := exportFixture(t)
+	srv := apiServerWith(t, []provider.Provider{p, fp})
+	ids := []string{"alpha:s1", "alpha:nope"}
+	names := map[string]string{"alpha:s1": "renamed"}
+	body, _ := json.Marshal(map[string]any{"ids": ids, "names": names, "dryRun": true})
+	code, res := httpPost(t, srv.URL+"/api/export", string(body))
+	if code != 200 {
+		t.Fatalf("status %d: %v", code, res)
+	}
+	sizes := res["sizes"].(map[string]any)
+	if len(sizes) != 1 || len(res["errors"].([]any)) != 1 || res["total"].(float64) != sizes["alpha:s1"].(float64) {
+		t.Fatalf("size: %v", res)
+	}
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("a dry run must write nothing")
+	}
+	body, _ = json.Marshal(map[string]any{"ids": ids, "dir": dir, "names": names})
+	httpPost(t, srv.URL+"/api/export", string(body))
+	info, err := os.Stat(filepath.Join(dir, "s1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ExportedAt is a timestamp of the same width in both runs
+	if float64(info.Size()) != sizes["alpha:s1"].(float64) {
+		t.Fatalf("estimate %v, file %d", sizes["alpha:s1"], info.Size())
+	}
+}
