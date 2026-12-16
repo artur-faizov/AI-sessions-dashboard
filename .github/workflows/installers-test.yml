@@ -104,7 +104,7 @@ jobs:
 
           $env:NO_BROWSER = "1"
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
-          # the first start of a fresh exe on a runner can take a minute or two (scanning, cold disk)
+          # 127.0.0.1, not localhost: the app listens on IPv4 only and localhost tries ::1 first (slow on runners)
           $t0 = Get-Date
           $up = WaitFor { try { (Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 90
           Write-Host ("first start answered after {0:n0} s" -f ((Get-Date) - $t0).TotalSeconds)
@@ -127,7 +127,7 @@ jobs:
           Assert (Test-Path $exe) "exe still installed after upgrade"
 
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
-          Assert (WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30) "dashboard up again"
+          Assert (WaitFor { try { (Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30) "dashboard up again"
 
           # uninstall with the app running: the uninstaller must stop it; it re-runs itself
           # from %TEMP%, so wait for the files to go rather than for the process
