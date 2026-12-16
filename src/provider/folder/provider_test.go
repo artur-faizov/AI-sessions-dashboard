@@ -207,3 +207,68 @@ func TestToolTriggersKeptForOtherSources(t *testing.T) {
 		t.Fatalf("case %v", res)
 	}
 }
+
+// fullSrc also tells segments and first-call context, like the Claude source.
+type fullSrc struct{ src }
+
+func (fullSrc) SessionSegments(sid string) ([]provider.Seg, error) {
+	return []provider.Seg{{Kind: provider.SegSub, Start: 1, End: 4, Mid: "m-" + sid, Sub: "kid", Run: true}}, nil
+}
+func (fullSrc) CallContext(mid string) (*provider.ContextResp, error) {
+	if mid != "m-root" {
+		return nil, nil
+	}
+	return &provider.ContextResp{Mid: mid, Ctx: 10, Items: []provider.ContextItem{{Kind: "system", Tokens: 10, Est: "text"}}, Capturable: true}, nil
+}
+
+func TestRoundTripSegmentsAndContext(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Collect(fullSrc{}, tree(), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Contexts) != 1 || f.Contexts["m-root"].Capturable {
+		t.Fatalf("contexts: %v", f.Contexts)
+	}
+	if _, err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	p := New()
+	if err := p.SetDataPath(dir); err != nil {
+		t.Fatal(err)
+	}
+	segs, err := p.SessionSegments("root")
+	if err != nil || len(segs) != 1 || segs[0].Sub != "kid" || segs[0].Run {
+		t.Fatalf("segs: %+v %v", segs, err)
+	}
+	c, err := p.CallContext("m-root")
+	if err != nil || c == nil || c.Ctx != 10 || len(c.Items) != 1 {
+		t.Fatalf("context: %+v %v", c, err)
+	}
+	if c, _ := p.CallContext("m-kid"); c != nil {
+		t.Fatalf("no context stored for m-kid, got %+v", c)
+	}
+}
+
+// Exports written before segs and contexts existed still load, without them.
+func TestOldExportHasNoSegmentsOrContext(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Collect(src{}, tree(), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Contexts) != 0 || f.Sessions["root"].Segs != nil {
+		t.Fatalf("plain source must add neither: %+v", f)
+	}
+	if _, err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	p := New()
+	p.SetDataPath(dir)
+	if segs, err := p.SessionSegments("root"); err != nil || segs != nil {
+		t.Fatalf("segs: %v %v", segs, err)
+	}
+	if c, err := p.CallContext("m-root"); err != nil || c != nil {
+		t.Fatalf("context: %v %v", c, err)
+	}
+}

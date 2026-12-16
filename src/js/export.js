@@ -4,6 +4,52 @@
     let expSel = new Set();
     let expList = []; // what the session list showed when the dialog opened: what you see is what you export
     let browseCb = null, browseCur = '';
+    let expSizes = {}, expSizeErr = false, expSizeBusy = false, expSizeSeq = 0; // export file size per root id, from /api/export/size
+
+    function fmtBytes(b) {
+        if (b < 1024) return b + ' B';
+        if (b < 1024 * 1024) return (b / 1024).toFixed(0) + ' KB';
+        if (b < 1024 * 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
+        return (b / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    }
+
+    function expNames() {
+        const names = {};
+        (function walk(ns) { for (const n of ns) { if (SNAME[n.id]) names[n.id] = SNAME[n.id]; walk(n.children); } })(TREE);
+        return names;
+    }
+
+    // expSizeLoad asks the server how big each export file would be: the
+    // files are built as for a real export but not written.
+    async function expSizeLoad() {
+        const seq = ++expSizeSeq, ids = expRows().map(n => n.id);
+        expSizes = {}; expSizeErr = false; expSizeBusy = ids.length > 0;
+        expSizeRender();
+        if (!ids.length) return;
+        let res;
+        try {
+            const r = await fetch('/api/export/size', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ids, names: expNames()})
+            });
+            res = await r.json();
+        } catch (e) { res = {}; }
+        if (seq !== expSizeSeq) return; // the dialog was reopened meanwhile
+        expSizes = res.sizes || {};
+        expSizeErr = !res.sizes; expSizeBusy = false;
+        expRender();
+    }
+
+    // expSizeRender shows the total size of the selected sessions.
+    function expSizeRender() {
+        const el = document.querySelector('#expsize');
+        if (expSizeErr) { el.textContent = ''; return; }
+        const sel = expRows().filter(n => expSel.has(n.id));
+        if (!sel.length) { el.textContent = ''; return; }
+        if (expSizeBusy) { el.textContent = tr('exp.size.calc'); return; }
+        const total = sel.reduce((a, n) => a + (expSizes[n.id] || 0), 0);
+        el.textContent = tr('exp.size', {s: fmtBytes(total), n: sel.length});
+    }
 
     function expRows() { return expList; }
 
@@ -16,6 +62,7 @@
         document.querySelector('#expdir').value = dir;
         expMsg('', false);
         expRender();
+        expSizeLoad();
         const dlg = document.querySelector('#expdlg');
         dlg.hidden = false;
         anchorTo(dlg, dlg.querySelector('.ovl-box'), document.querySelector('#expbtn'));
@@ -33,12 +80,15 @@
         const rows = expRows();
         document.querySelector('#explist').innerHTML = rows.length ? rows.map(n => {
             const nm = SNAME[n.id] || (n.agent ? displayTitle(n.title, n.agent) : n.title);
-            const sub = (CHK.marked.has(n.id) ? '★ ' : '') + (n.children.length ? tr('exp.subs', {n: n.children.length}) + ' · ' : '') + when(n.updated);
+            const sub = (CHK.marked.has(n.id) ? '★ ' : '') + (n.children.length ? tr('exp.subs', {n: n.children.length}) + ' · ' : '') + when(n.updated)
+                + (n.id in expSizes ? ' · ' + fmtBytes(expSizes[n.id]) : '');
             return `<label class="ovl-item"><input type="checkbox" data-id="${esc(n.id)}"${expSel.has(n.id) ? ' checked' : ''}><span>${esc(nm)}</span><span class="sub">${esc(sub)}</span></label>`;
         }).join('') : `<div class="empty">${esc(tr('exp.empty'))}</div>`;
         document.querySelectorAll('#explist input').forEach(cb => cb.addEventListener('change', () => {
             if (cb.checked) expSel.add(cb.dataset.id); else expSel.delete(cb.dataset.id);
+            expSizeRender();
         }));
+        expSizeRender();
     }
 
     async function expGo() {
@@ -46,8 +96,7 @@
         if (!dir) { expMsg(tr('exp.err.dir'), true); return; }
         if (!expSel.size) { expMsg(tr('exp.err.none'), true); return; }
         const ids = expRows().map(n => n.id).filter(id => expSel.has(id));
-        const names = {};
-        (function walk(ns) { for (const n of ns) { if (SNAME[n.id]) names[n.id] = SNAME[n.id]; walk(n.children); } })(TREE);
+        const names = expNames();
         const go = document.querySelector('#expgo');
         go.disabled = true;
         expMsg(tr('exp.running', {n: ids.length}), false);

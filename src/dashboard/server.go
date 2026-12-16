@@ -328,6 +328,8 @@ func (s *server) handlePost(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/export":
 		s.postExport(w, r)
+	case "/api/export/size":
+		s.postExportSize(w, r)
 	case "/api/db":
 		s.postDB(w, r)
 	case "/api/prices":
