@@ -105,6 +105,11 @@ jobs:
           $env:NO_BROWSER = "1"
           $p = Start-Process $exe -PassThru -WindowStyle Hidden
           $up = WaitFor { try { (Invoke-WebRequest http://localhost:8787 -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 30
+          if (-not $up) {
+            Write-Host "app exited: $($p.HasExited) code: $(if ($p.HasExited) { $p.ExitCode })"
+            Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -ge 8787 | Format-Table LocalPort, OwningProcess
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'dashboard|msedgewebview2' } | Format-Table ProcessId, ParentProcessId, Name
+          }
           Assert $up "dashboard answers 200 on :8787"
 
           # a second launch brings the running app forward and exits: no second server
