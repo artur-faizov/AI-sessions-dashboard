@@ -402,9 +402,9 @@ ${k === 'skill' ? usageSessTree(nm) : k === 'agent' ? usageAgentTree(idx) : usag
     }
 
     // usageGoCall: the ↗ of one entry (skill or agent launch): its session (the open one or a
-    // subagent) and the AI call that asked: a skill tool call or a file read
-    // names it; a slash command is the human's message, so the first call
-    // after it.
+    // subagent) and the moment it happened: the tool run that read the skill
+    // or the launch, not the AI call that asked for it; a slash command is the
+    // human's message, so the first call after it, which carries the message.
     function usageGoCall(i, ev) {
         if (ev) { ev.preventDefault(); ev.stopPropagation(); }
         const u = USAGE[i];
@@ -415,22 +415,42 @@ ${k === 'skill' ? usageSessTree(nm) : k === 'agent' ? usageAgentTree(idx) : usag
             mid = c && c.mid;
         }
         if (!mid) return;
-        USAGE_MARK = {sid: u.session, mid};
+        USAGE_MARK = {sid: u.session, mid, u};
         if (u.session === sel) return usageMarkShow();
         PENDING_POP = {sid: u.session, kind: 'mark', val: mid};
         selectSession(u.session, {reveal: true, scroll: true, push: true});
     }
 
-    // USAGE_MARK: the AI call a skill's go button picked; its row in the calls
-    // table stays selected (not opened) until another go
+    // USAGE_MARK: what a go button picked: a tool run (seg, known once the
+    // session's spans are in) or, without one, an AI call; its row in the
+    // calls table stays selected (not opened) until another go
     let USAGE_MARK = null;
 
     function usageMarked(mid) {
-        return !!USAGE_MARK && USAGE_MARK.sid === sel && USAGE_MARK.mid === mid;
+        return !!USAGE_MARK && !USAGE_MARK.seg && USAGE_MARK.sid === sel && USAGE_MARK.mid === mid;
+    }
+
+    function usageSegMarked(x) {
+        const s = USAGE_MARK && USAGE_MARK.sid === sel && USAGE_MARK.seg;
+        return !!s && x.start === s.start && x.mid === s.mid && x.name === s.name && x.sub === s.sub && x.input === s.input;
+    }
+
+    // usageSegIdx: the span in SEGS entry u was recorded from, -1 when none;
+    // of runs started in the same millisecond, the one naming the file or skill
+    function usageSegIdx(u) {
+        if (!u.mid) return -1;
+        if (u.sub) return SEGS.findIndex(x => x.sub === u.sub && x.mid === u.mid);
+        const at = SEGS.map((x, i) => i).filter(i => SEGS[i].kind === 'tool' && SEGS[i].mid === u.mid && SEGS[i].start === u.time);
+        const word = (u.file || u.name || '').split('/').pop();
+        return at.find(i => (SEGS[i].input || '').includes(word)) ?? at[0] ?? -1;
     }
 
     function usageMarkShow() {
         if (!USAGE_MARK || USAGE_MARK.sid !== sel) return;
+        const i = usageSegIdx(USAGE_MARK.u);
+        USAGE_MARK.seg = i >= 0 ? SEGS[i] : null;
         refreshCalls();
-        chartGo('c:' + USAGE_MARK.mid);
+        if (i < 0) return chartGo('c:' + USAGE_MARK.mid);
+        // no row for it (simple mode, a text filter): its details instead
+        if (!chartGo('s:' + i)) segDlgShow(SEGS[i], i);
     }

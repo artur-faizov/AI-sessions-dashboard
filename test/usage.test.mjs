@@ -54,3 +54,22 @@ test('every agent launch has its own line and go button, nested by launcher', as
     vm.runInContext('usageOnlySet(true)', ctx);
     assert.deepEqual(gos(vm.runInContext('usageTree()', ctx)), [0, 2]);
 });
+
+test('a go button selects the tool run that read the skill, however short', async () => {
+    const ctx = await page();
+    const run = (name, input, start = 1000) => ({kind: 'tool', name, input, start, end: start + 5, mid: 'm0'});
+    ctx.calls = [{mid: 'm0', n: 1, time: 900, ctx: 1, dur: 10}, {mid: 'm3', n: 2, time: 5000, ctx: 1, dur: 10, hu: 'text'}];
+    ctx.segs = [run('Read', 'other.md'), run('Skill', '{"skill":"sk"}'), run('Bash', 'ls', 1100)];
+    vm.runInContext('CALLS = calls; SEGS = segs; SIMPLE = false; usageGoCall(0)', ctx);
+    const rows = h => [...h.matchAll(/<tr class="segrow([^"]*)" data-go="s:(\d+)"/g)].map(m => m[2] + m[1]);
+    const h = vm.runInContext('callsTable(CALLS)', ctx);
+    assert.deepEqual(rows(h), ['1 gosel']);
+    assert.equal(h.match(/gosel/g).length, 1); // not the call that asked for it
+
+    // a slash command has no tool run: the call carrying the message
+    ctx.items[0] = {...ctx.items[0], via: 'slash', mid: '', time: 4000};
+    vm.runInContext('usageGoCall(0)', ctx);
+    const s = vm.runInContext('callsTable(CALLS)', ctx);
+    assert.deepEqual(rows(s), []);
+    assert.match(s, /data-mid="m3"[^>]*gosel/);
+});

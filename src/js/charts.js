@@ -42,11 +42,12 @@
             refreshCalls();
         }
         const row = [...document.querySelectorAll('table.calls tbody tr[data-go]')].find(r => r.dataset.go === go);
-        if (!row) return;
+        if (!row) return false;
         row.scrollIntoView({block: 'center', behavior: 'smooth'});
         row.classList.remove('flash');
         void row.offsetWidth;
         row.classList.add('flash');
+        return true;
     }
 
     const chevIc = up => `<svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${up ? 'M3 5l4-3 4 3M3 9l4-3 4 3' : 'M3 1l4 3 4-3M3 5l4 3 4-3'}"/></svg>`;

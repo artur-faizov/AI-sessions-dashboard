@@ -258,8 +258,9 @@
     // server sets it on a subagent only while its launch has no result yet).
     const segLive = x => !!x.run;
 
-    // a live span always shows, however short: the chart already draws it
-    const segShown = x => !SEG_MIN.on || x.end - x.start >= SEG_MIN.sec * 1000 || segLive(x);
+    // a live span always shows, however short: the chart already draws it; so
+    // does the one a go button of the skills pane picked (a read takes no time)
+    const segShown = x => !SEG_MIN.on || x.end - x.start >= SEG_MIN.sec * 1000 || segLive(x) || usageSegMarked(x);
 
     // callShown hides an AI call shorter than SEG_MIN too, unless its duration
     // is unknown, it was triggered by the human or asks them a question, or it
@@ -297,7 +298,7 @@
     // segDlg with the details.
     function segRow(i, mx) {
         const x = SEGS[i], d = x.end - x.start, rt = ` title="${tr('calls.seg.details')}"`, live = segLive(x);
-        return `<tr class="segrow" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && segSearchOnly(x) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x), live)}</td><td colspan="8" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${live ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
+        return `<tr class="segrow${usageSegMarked(x) ? ' gosel' : ''}" data-go="s:${i}" onclick="segDlg(${i}, event)"><td class="num"${rt}>${segIcon(x.kind)}</td><td class="num sep">${x.kind === 'tool' && segSearchOnly(x) ? searchIcon() : ''}${durCell(d, mx, x.kind, segTip(x), live)}</td><td colspan="8" class="sep"${rt}>${esc(x.name || chartLabel(x.kind))}${x.err ? '<span class="segerr">✕</span>' : ''}${live ? `<span class="segrun">${tr('calls.seg.run')}</span>` : ''}</td></tr>`;
     }
 
     function segDlg(i, ev) {
