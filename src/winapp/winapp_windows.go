@@ -133,6 +133,8 @@ func Window(pageURL string, stopped <-chan struct{}) {
 	// Links to other sites open in the system browser, not inside the app.
 	wv.Bind("__openExternal", openExternal)
 	wv.Init(externalLinksJS)
+	// the page shows its address on top: the window has no address bar
+	wv.Init(`window.__AISD_APP = true;`)
 
 	go func() {
 		<-stopped

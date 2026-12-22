@@ -1,6 +1,9 @@
 package provider
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSegUsage(t *testing.T) {
 	segs := []Seg{
@@ -8,7 +11,8 @@ func TestSegUsage(t *testing.T) {
 		{Kind: SegTool, Start: 2, Name: "Skill", Input: `{"skill": "2gis-access"}`},
 		{Kind: SegTool, Start: 3, Name: "skill", Input: `{"name": "openspec"}`}, // opencode
 		{Kind: SegTool, Start: 4, Name: "Read", Input: `{"file_path": "C:\\Users\\u\\.claude\\skills\\go-codemap\\SKILL.md"}`},
-		{Kind: SegTool, Start: 5, Name: "exec_command", Input: `sed -n '1,200p' ~/.codex/skills/team-projects/SKILL.md`},
+		{Kind: SegTool, Start: 5, Name: "exec_command", Input: `sed -n '1,200p' /home/u/.codex/skills/team-projects/SKILL.md`},
+		{Kind: SegTool, Start: 5, Name: "exec_command", Input: `cat ~/.codex/skills/x/SKILL.md`},    // ~ depends on HOME: not counted
 		{Kind: SegTool, Start: 6, Name: "Write", Input: `{"file_path": "/x/skills/mine/SKILL.md"}`}, // writing one is not using it
 		{Kind: SegTool, Start: 7, Name: "Bash", Input: `grep -r foo skills/other/SKILL.md`},         // nor searching it
 		{Kind: SegTool, Start: 8, Name: "Bash", Input: `ls`},
@@ -20,7 +24,7 @@ func TestSegUsage(t *testing.T) {
 		{UsageSkill, "2gis-access", "tool"},
 		{UsageSkill, "openspec", "tool"},
 		{UsageSkill, "go-codemap", "read"},
-		{UsageSkill, "team-projects", "read"},
+		{UsageSkill, "team-projects", "shell"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d entries, want %d: %+v", len(got), len(want), got)
@@ -52,8 +56,8 @@ func TestSegFileOps(t *testing.T) {
 		{"/s/task/a.md", "read", "10-59"},
 		{"/s/task/layers", "search", ""},
 		{"/s/task/", "search", ""},
-		{"/s/task/b.md", "read", ""},
-		{"/s/task/c.md", "read", ""},
+		{"/s/task/b.md", "shell", ""},
+		{"/s/task/c.md", "shell", ""},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d ops, want %d: %+v", len(got), len(want), got)
@@ -79,5 +83,45 @@ func TestNormPath(t *testing.T) {
 	}
 	if NormPath("/Home/x") == NormPath("/home/x") {
 		t.Error("POSIX paths keep their case")
+	}
+}
+
+// Writing a file whose text names a SKILL.md, editing one, or redirecting
+// into one is not reading it.
+func TestShellWritesAreNotReads(t *testing.T) {
+	segs := []Seg{
+		{Kind: SegTool, Start: 1, Name: "Bash", Input: "cat > /x/usage_test.go <<'EOF'\n\tInput: `{\"file_path\": \"C:\\\\Users\\\\u\\\\.claude\\\\skills\\\\go-codemap\\\\SKILL.md\"}`\n\tcat /s/skills/a/SKILL.md\nEOF\ngo test ./..."},
+		{Kind: SegTool, Start: 2, Name: "Bash", Input: `sed -i 's/a/b/' /s/skills/b/SKILL.md`},
+		{Kind: SegTool, Start: 3, Name: "Bash", Input: `cat /s/skills/c/SKILL.md > /tmp/copy.md 2>/dev/null`},
+		{Kind: SegTool, Start: 4, Name: "Bash", Input: `echo x >> /s/skills/d/SKILL.md`},
+	}
+	got := SegUsage(segs)
+	if len(got) != 1 || got[0].Name != "c" || got[0].Via != "shell" {
+		t.Fatalf("only cat of skill c is a read: %+v", got)
+	}
+	ops := SegFileOps(segs)
+	if len(ops) != 1 || ops[0].Path != "/s/skills/c/SKILL.md" {
+		t.Fatalf("ops: %+v", ops)
+	}
+}
+
+func TestShellReadsParsing(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{`echo "x; cat /a/SKILL.md"`, ""},                                     // inside quotes: not a command
+		{`cat /a/one.md 2>&1 | head -5`, "/a/one.md"},                         // 2>&1 does not split
+		{`wsl -e cat /home/u/x.md`, "/home/u/x.md"},                           // wsl wrapper
+		{`wsl -d Ubuntu -e bash -lc 'cd /x && head -n 3 /s/y.md'`, "/s/y.md"}, // bash -c script
+		{`wsl -e bash -c 'grep -n go /mnt/c/s/SKILL.md'`, ""},                 // grep is a search, not a read
+		{`FOO=1 sed -n 1,5p /s/z.md`, "/s/z.md"},                              // env prefix
+		{`cat > /s/out.md`, ""},                                               // redirect target
+	}
+	for _, c := range cases {
+		got := strings.Join(shellReads(c.in, 0), ",")
+		if got != c.want {
+			t.Errorf("shellReads(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

@@ -381,3 +381,84 @@
         .usgtab tr.usgunread td {
             opacity: .45
         }
+
+        /* the AI calls list over the usage pane (usage.js), split by #usplit */
+        #dmain {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column
+        }
+
+        #usplit {
+            flex: 0 0 5px;
+            cursor: row-resize;
+            background: var(--line);
+            transition: background .15s
+        }
+
+        #usplit:hover, #usplit.active {
+            background: var(--acc)
+        }
+
+        #usplit[hidden], #usagepane[hidden] {
+            display: none
+        }
+
+        #usagepane {
+            flex: none;
+            min-height: 60px;
+            overflow: auto;
+            padding: 0 12px 12px 20px
+        }
+
+        #usghead {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 0;
+            background: var(--bg)
+        }
+
+        #usghead .usgtitle {
+            font-weight: 600;
+            margin-right: auto
+        }
+
+        #usagepane .ctxwhat summary {
+            cursor: pointer
+        }
+
+        /* the page's address in the Windows app window, which has no address bar */
+        #appurl {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 10px;
+            font-size: 12px;
+            background: var(--hdr);
+            border-bottom: 1px solid var(--hdr-bd)
+        }
+
+        #appurl[hidden] {
+            display: none
+        }
+
+        #appurl .plurl {
+            flex: 1
+        }
+
+        .usgnone {
+            margin-left: 14px;
+            color: var(--dim)
+        }
+
+        .usgtab td.usgwho {
+            max-width: 220px;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }

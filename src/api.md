@@ -22,6 +22,8 @@ a popup also names one item of that session (URL-decode the value too):
   `GET /api/turns/<session id>`, full texts via its `first_mid` / `last_mid`
 - `&span=<start>` — one tool run, wait or subagent: the entry of `segs` in
   `GET /api/calls/<session id>` whose `start` (ms epoch) equals it
+- `&usage=tree|table` — the skills, subagents and hooks pane of that session:
+  `GET /api/usage/<session id>`
 
 ## Find a session (also a subagent) by id
 

@@ -11,7 +11,7 @@ import (
 
 // Usage kinds: what a session called besides plain tools.
 const (
-	UsageSkill = "skill" // a skill was loaded (Via: tool | slash | read)
+	UsageSkill = "skill" // a skill was loaded (Via: tool | slash | read | shell)
 	UsageAgent = "agent" // a subagent was launched (Name: its type)
 	UsageHook  = "hook"  // a hook ran (Via: its event)
 )
@@ -52,8 +52,6 @@ var (
 	// skillFileRe takes the skill's directory name from a SKILL.md path
 	// (also inside JSON, where backslashes are doubled)
 	skillFileRe = regexp.MustCompile(`([^/\\"'\s]+)[/\\]+SKILL\.md`)
-	// skillShellReadRe: a shell command that prints a SKILL.md
-	skillShellReadRe = regexp.MustCompile(`(?i)(?:^|[\s;&|(])(?:cat|sed|head|tail|less|more|bat|type|get-content|gc)\b[^|;&]*SKILL\.md`)
 )
 
 // readTools are the file-read tools of the providers (Claude Code, opencode,
@@ -94,14 +92,12 @@ func segSkill(g Seg) (Usage, bool) {
 		}
 		return u, true
 	}
-	m := skillFileRe.FindStringSubmatch(g.Input)
-	if m == nil {
-		return u, false
-	}
-	isJSON := strings.HasPrefix(strings.TrimSpace(g.Input), "{")
-	if readTools[name] || (!isJSON && skillShellReadRe.MatchString(g.Input)) {
-		u.Name, u.Via, u.Detail = m[1], "read", g.Name+": "+g.Input
-		return u, true
+	for _, op := range SegFileOps([]Seg{g}) {
+		p := strings.ReplaceAll(op.Path, `\`, "/")
+		if (op.Via == "read" || op.Via == "shell") && strings.EqualFold(path.Base(p), "SKILL.md") {
+			u.Name, u.Via, u.Detail = path.Base(path.Dir(p)), op.Via, g.Name+": "+g.Input
+			return u, true
+		}
 	}
 	return u, false
 }
@@ -117,6 +113,9 @@ const UsageSkillDir = "skilldir"
 // skill directory, Lines the range read when the read had one.
 const UsageSkillFile = "skillfile"
 
+// FileOp Via: "read" a read tool (its errors are recorded), "search" a search
+// tool, "shell" a read command in a shell (cat, head, sed …): the command
+// was run on that path, whether it printed the file the record cannot tell.
 // FileOp is one file read or search a session's tool calls name by an
 // absolute path, in the tool input literally (no shell expansion, no cwd).
 type FileOp struct {
@@ -134,9 +133,8 @@ var (
 	searchTools = map[string]bool{"grep": true, "glob": true}
 	// shellReadCmds print files given as arguments
 	shellReadCmds = map[string]bool{"cat": true, "head": true, "tail": true, "sed": true, "less": true, "more": true,
-		"bat": true, "type": true, "get-content": true, "gc": true, "nl": true}
-	shellSplitRe = regexp.MustCompile(`\|\||&&|[|;&\n]`)
-	globCharRe   = regexp.MustCompile(`[*?\[{]`)
+		"bat": true, "get-content": true, "gc": true, "nl": true}
+	globCharRe = regexp.MustCompile(`[*?\[{]`)
 )
 
 // SegFileOps lists the file reads and searches in a session's segments that
@@ -184,18 +182,10 @@ func SegFileOps(segs []Seg) []FileOp {
 			op.Path, op.Via, op.Lines = p, "search", ""
 			out = append(out, op)
 		case !isJSON && !strings.HasSuffix(g.Input, "…"):
-			for _, part := range shellSplitRe.Split(g.Input, -1) {
-				f := shellFields(part)
-				if len(f) < 2 || !shellReadCmds[strings.ToLower(f[0])] {
-					continue
-				}
-				for _, a := range f[1:] {
-					if IsAbsPath(a) {
-						o := op
-						o.Path, o.Via = a, "read"
-						out = append(out, o)
-					}
-				}
+			for _, a := range shellReads(g.Input, 0) {
+				o := op
+				o.Path, o.Via = a, "shell"
+				out = append(out, o)
 			}
 		}
 	}
@@ -348,4 +338,159 @@ type UsageData struct {
 // one per session); sessions it cannot find are left out of the map.
 type UsageBatcher interface {
 	UsageBatch(sids []string) map[string]UsageData
+}
+
+var heredocRe = regexp.MustCompile(`<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][A-Za-z0-9_]*))`)
+
+// stripHeredocs drops the bodies of here-documents: text fed to a command,
+// not paths it opens (cat > f <<EOF … writes f).
+func stripHeredocs(s string) string {
+	lines := strings.Split(s, "\n")
+	var out []string
+	var ends []string
+	for _, l := range lines {
+		if len(ends) > 0 {
+			if strings.TrimLeft(l, "\t") == ends[0] {
+				ends = ends[1:]
+			}
+			continue
+		}
+		out = append(out, l)
+		for _, m := range heredocRe.FindAllStringSubmatch(l, -1) {
+			ends = append(ends, m[1]+m[2]+m[3])
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var redirRe = regexp.MustCompile(`^(?:\d*|&)(?:>>?|<|>&|<&)`)
+
+// shellReadArgs returns the arguments a read command opens: not options,
+// not redirection targets (cat > f writes f); none for sed -i (it edits).
+func shellReadArgs(f []string) []string {
+	if strings.EqualFold(f[0], "sed") {
+		for _, a := range f[1:] {
+			if a == "-i" || strings.HasPrefix(a, "-i") || a == "--in-place" || strings.HasPrefix(a, "--in-place=") {
+				return nil
+			}
+		}
+	}
+	var out []string
+	for i := 1; i < len(f); i++ {
+		a := f[i]
+		if m := redirRe.FindString(a); m != "" {
+			if a == m {
+				i++ // the target is the next word
+			}
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// shellReads returns the absolute paths the read commands of a shell script
+// are given: here-document bodies dropped, commands split at unquoted ; | &
+// and newlines, bash/sh/zsh -c scripts and wsl wrappers looked into.
+func shellReads(script string, depth int) []string {
+	if depth > 3 {
+		return nil
+	}
+	var out []string
+	for _, f := range shellCommands(stripHeredocs(script)) {
+		f = unwrapCommand(f)
+		if len(f) == 0 {
+			continue
+		}
+		cmd := strings.ToLower(path.Base(strings.ReplaceAll(f[0], `\`, "/")))
+		cmd = strings.TrimSuffix(cmd, ".exe")
+		if cmd == "bash" || cmd == "sh" || cmd == "zsh" {
+			for i := 1; i+1 < len(f); i++ {
+				if strings.HasPrefix(f[i], "-") && !strings.HasPrefix(f[i], "--") && strings.HasSuffix(f[i], "c") {
+					out = append(out, shellReads(f[i+1], depth+1)...)
+					break
+				}
+			}
+			continue
+		}
+		if len(f) < 2 || !shellReadCmds[cmd] {
+			continue
+		}
+		f[0] = cmd
+		for _, a := range shellReadArgs(f) {
+			if IsAbsPath(a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// unwrapCommand drops leading VAR=value words and a wsl wrapper (wsl [-d
+// distro] [-u user] [--cd dir] [-e|--exec|--] cmd …), leaving the command.
+func unwrapCommand(f []string) []string {
+	for len(f) > 0 && regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`).MatchString(f[0]) {
+		f = f[1:]
+	}
+	if len(f) == 0 {
+		return f
+	}
+	if w := strings.ToLower(f[0]); w == "wsl" || w == "wsl.exe" {
+		f = f[1:]
+		for len(f) > 0 {
+			switch f[0] {
+			case "-d", "--distribution", "-u", "--user", "--cd":
+				if len(f) < 2 {
+					return nil
+				}
+				f = f[2:]
+			case "-e", "--exec", "--":
+				return f[1:]
+			default:
+				return f
+			}
+		}
+	}
+	return f
+}
+
+// shellCommands splits a script into commands at unquoted ; | & and
+// newlines, each as its words (see shellFields for quotes and expansions).
+func shellCommands(s string) [][]string {
+	var cmds [][]string
+	var cur strings.Builder
+	var q rune
+	esc := false
+	flush := func() {
+		if f := shellFields(cur.String()); len(f) > 0 {
+			cmds = append(cmds, f)
+		}
+		cur.Reset()
+	}
+	rs := []rune(s)
+	for i, r := range rs {
+		switch {
+		case esc:
+			esc = false
+		case q == 0 && r == '\\':
+			esc = true
+		case q != 0:
+			if r == q {
+				q = 0
+			}
+		case r == '\'' || r == '"':
+			q = r
+		case r == '&' && ((i > 0 && (rs[i-1] == '>' || rs[i-1] == '<')) || (i+1 < len(rs) && rs[i+1] == '>')):
+			// 2>&1, >&2, &> : a redirection, not a separator
+		case r == ';' || r == '|' || r == '&' || r == '\n':
+			flush()
+			continue
+		}
+		cur.WriteRune(r)
+	}
+	flush()
+	return cmds
 }
