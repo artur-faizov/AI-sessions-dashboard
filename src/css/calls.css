@@ -509,3 +509,8 @@
             width: 110px;
             color: var(--dim)
         }
+
+        table.calls tbody tr.gosel td {
+            background: #2d3f66;
+            box-shadow: inset 0 1px #5aa9ff, inset 0 -1px #5aa9ff
+        }

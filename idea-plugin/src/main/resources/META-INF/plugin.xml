@@ -20,7 +20,13 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.6.1</b></p>
+  <change-notes><![CDATA[<p><b>3.6.2</b></p>
+    <ul>
+      <li>Skills, subagents and hooks of a session and its subagents, in a pane under the AI calls: which skills were loaded and how, which files inside a skill were read</li>
+      <li>Windows app: the page address on top, to copy</li>
+      <li>GitHub Copilot support is deprecated: it keeps working but is no longer developed</li>
+    </ul>
+    <p><b>3.6.1</b></p>
     <ul>
       <li>Every session takes one line at any width: the model name and then the title give way, the numbers stay</li>
       <li>No more sideways scrolling of the page when the selected period ends before today</li>

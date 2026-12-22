@@ -125,7 +125,7 @@
             const w = waitSpan(calls, r.n - 1);
             const wr = w && chrono && segIsOpen(calls[r.n - 2].mid) && segShown(w) ? waitRow(r.n - 1, w, segMax) : '';
             if (!rev) rows += wr;
-            const cls = r.ask ? 'ask' : isHuman(r.hu) ? 'hum' : hotLevel(r.ctx, HOT.warn, HOT.crit);
+            const cls = [r.ask ? 'ask' : isHuman(r.hu) ? 'hum' : hotLevel(r.ctx, HOT.warn, HOT.crit), usageMarked(r.mid) ? 'gosel' : ''].filter(Boolean).join(' ');
             const tip = [r.hu ? humTip(r.hu) : '', r.ask ? tr('calls.ask.tip') : ''].filter(Boolean).join('\n');
             const ks = kids[r.mid] || [], open = segIsOpen(r.mid);
             rows += `<tr data-mid="${esc(r.mid)}" data-go="c:${esc(r.mid)}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${tip}"` : ''} onclick="callPick('${esc(r.mid)}')">

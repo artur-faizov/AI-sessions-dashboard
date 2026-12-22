@@ -27,9 +27,10 @@
     }
 
     // usagePaneHtml: the border to drag and the pane under the calls list
-    // (pick puts it in #dmain, below #dscroll)
+    // (pick puts it in #dmain, below #dscroll): the skills, and on its right
+    // a strip of small buttons for the rest (agents, hooks, timeline, link)
     function usagePaneHtml() {
-        return `<div id="usplit" title="${esc(tr('usage.split.tip'))}"${USAGE_OPEN ? '' : ' hidden'}></div><section id="usagepane" style="height:${USAGE_H}%"${USAGE_OPEN ? '' : ' hidden'}><div id="usghead"></div><div class="poplink" id="usglink" hidden></div><div id="usgbody"></div></section>`;
+        return `<div id="usplit" title="${esc(tr('usage.split.tip'))}"${USAGE_OPEN ? '' : ' hidden'}></div><section id="usagepane" style="height:${USAGE_H}%"${USAGE_OPEN ? '' : ' hidden'}><div id="usgbody"></div></section>`;
     }
 
     function usageSetOpen(v) {
@@ -54,7 +55,7 @@
         if (!id || !USAGE_OPEN || !document.querySelector('#usagepane')) return;
         if (!force && USAGE_SID === id) return usageDraw();
         USAGE_ERR = '';
-        if (USAGE_SID !== id) { USAGE = []; USAGE_SKILLS = []; USAGE_SID = null; }
+        if (USAGE_SID !== id) { USAGE = []; USAGE_SKILLS = []; USAGE_SID = null; USAGE_SEEN = 0; }
         usageDraw(true);
         const seq = usageLoad.seq = (usageLoad.seq || 0) + 1;
         try {
@@ -78,17 +79,22 @@
         return location.origin + location.pathname + '#session=' + encodeURIComponent(sel) + '&usage=' + USAGE_MODE;
     }
 
-    function usageHead(loading) {
-        const h = document.querySelector('#usghead');
-        if (!h) return;
-        const n = USAGE_SID === sel ? USAGE.filter(u => u.kind !== 'skillfile').length : 0;
-        const b = (mode, l) => `<button type="button" class="fbtn usgmode${USAGE_MODE === mode ? ' on' : ''}" onclick="usageMode('${mode}')">${tr(l)}</button>`;
-        h.innerHTML = `<span class="usgtitle">${tr('usage.head', {n})}</span><span class="usgmodes">${b('tree', 'usage.mode.tree')}${b('table', 'usage.mode.table')}</span><button type="button" class="fbtn" onclick="usageLoad(true)" title="${esc(tr('usage.reload'))}"${loading ? ' disabled' : ''}>↻</button><button type="button" class="fbtn" onclick="usageSetOpen(false)" title="${esc(tr('usage.close'))}">✕</button>`;
-        const l = document.querySelector('#usglink'), u = usageLink();
-        if (l) {
-            l.hidden = !u;
-            l.innerHTML = u ? `<span class="plurl" title="${esc(tr('poplink.tip'))}">${esc(u)}</span><button type="button" class="fbtn plcopy" onclick="copyPopLink(this)">${tr('poplink.copy')}</button>` : '';
-        }
+    function usageCopyLink(b) {
+        const u = usageLink();
+        const done = () => {
+            b.classList.add('done');
+            setTimeout(() => b.classList.remove('done'), 1200);
+        };
+        const fallback = () => {
+            const t = document.createElement('textarea');
+            t.value = u;
+            document.body.appendChild(t);
+            t.select();
+            try { if (document.execCommand('copy')) done(); } catch (e) { /* not copied */ }
+            t.remove();
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(done, fallback);
+        else fallback();
     }
 
     function usageMode(mode) {
@@ -97,16 +103,20 @@
         usageDraw();
     }
 
+    // usageTop: the pane's title and the view switch right after it
+    function usageTop() {
+        const b = (mode, l, tip) => `<button type="button" class="fbtn usgmode${USAGE_MODE === mode ? ' on' : ''}" onclick="usageMode('${mode}')" title="${esc(tr(tip))}">${tr(l)}</button>`;
+        return `<div class="usgtop"><span class="usgttl">${tr('usage.title')}</span><span class="usgmodes">${b('tree', 'usage.mode.tree', 'usage.mode.tree.tip')}${b('table', 'usage.mode.table', 'usage.mode.table.tip')}</span><button type="button" class="fbtn usglinkb" onclick="usageCopyLink(this)" title="${esc(tr('usage.link.tip') + '\n' + usageLink())}">🔗</button></div>`;
+    }
+
     function usageDraw(loading) {
-        usageHead(loading);
         const body = document.querySelector('#usgbody');
         if (!body) return;
         if (USAGE_SID !== sel) {
-            body.innerHTML = USAGE_ERR ? `<div class="empty">${tr('load.fail', {msg: esc(USAGE_ERR)})}</div>` : `<div class="empty">${tr('loading')}</div>`;
+            body.innerHTML = usageTop() + (USAGE_ERR ? `<div class="empty">${tr('load.fail', {msg: esc(USAGE_ERR)})}</div>` : `<div class="empty">${tr('loading')}</div>`);
             return;
         }
-        const what = `<details class="ctxwhat"><summary>${tr('usage.what.sum')}</summary>${tr('usage.what')}</details>`;
-        body.innerHTML = what + (!USAGE.length ? `<div class="empty">${tr('usage.empty')}</div>` : USAGE_MODE === 'table' ? usageTable() : usageTree());
+        body.innerHTML = usageTop() + (USAGE_MODE === 'table' ? usageTable() : usageTree());
     }
 
     // usageSplitDown: drag the pane's top border; double-click resets it
@@ -151,15 +161,25 @@
 
     const usageVia = u => u.kind === 'skill' && USAGE_VIA[u.via] ? USAGE_VIA[u.via]()
         : u.kind === 'skillfile' && USAGE_FVIA[u.via] ? USAGE_FVIA[u.via]() : (u.via || '');
-    const usageWho = u => `${u.depth > 0 ? '↳ ' : ''}${esc(u.agent || u.session)}`;
+    // usageViaIc: how, as one icon (the words in its tooltip); hooks keep
+    // their event, short already
+    const USAGE_VIA_IC = {tool: 'Skill', slash: '/cmd', read: 'read', shell: 'shell', search: 'search'};
+    const usageViaIc = u => (u.kind === 'skill' || u.kind === 'skillfile') && USAGE_VIA_IC[u.via]
+        ? `<span class="usgvia" title="${esc(usageVia(u))}">${USAGE_VIA_IC[u.via]}</span>` : esc(u.via || '');
+    // usageWho: a subagent names its type; the session itself is not named
+    const usageWho = u => u.depth > 0 ? `↳ ${esc(u.agent || u.session)}` : '';
     const usageWhoTip = u => esc(`${u.agent || ''}\n${u.session}`);
+    const usageTime = t => t ? new Date(t).toLocaleTimeString(I18N.locale(), {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—';
     const usageDetail = u => u.kind === 'skillfile' ? `${u.file}${u.lines ? ' · ' + tr('usage.lines', {l: u.lines}) : ''}` : (u.detail || '');
 
-    // usageTree: by kind, then by name with how many times, each name opens
-    // to its calls in time order; a skill also lists the files of its
-    // directory: read, searched, not touched
+    // usageTree: one tree, all open: a branch per kind (called skills,
+    // launched agents, hooks), under it each name (a skill: its loads, how,
+    // files read), under that the sessions that did it, nested like the
+    // session tree. Agents and hooks can be hidden from the side strip.
+    const USAGE_BRANCH = {skill: () => tr('usage.branch.skill'), agent: () => tr('usage.branch.agent'), hook: () => tr('usage.branch.hook')};
     function usageTree() {
-        return USAGE_KINDS.map(k => {
+        const kinds = USAGE_KINDS;
+        return `<div class="usgtree">${kinds.map(k => {
             const byName = new Map();
             const put = nm => byName.has(nm) ? byName.get(nm) : byName.set(nm, []).get(nm);
             USAGE.forEach((u, i) => {
@@ -170,14 +190,76 @@
                 USAGE_SKILLS.forEach(s => put(s.name || '?'));
             }
             const names = [...byName.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-            const total = names.reduce((s, e) => s + e[1].length, 0);
+            if (k !== 'skill' && !names.length) return ''; // an empty agents or hooks branch is left out
             const items = names.map(([nm, idx]) => {
                 const errs = idx.filter(i => USAGE[i].err).length;
-                const files = k === 'skill' ? usageSkillFiles(nm) : '';
-                return `<details class="usgname"><summary><b>${esc(nm)}</b> <span class="usgcnt">×${idx.length}</span>${errs ? `<span class="segerr" title="${esc(tr('usage.err.tip'))}">✕${errs}</span>` : ''}${files ? files.sum : ''}</summary>
-${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join('')}</table>` : ''}${files ? files.html : ''}</details>`;
+                const files = k === 'skill' ? usageSkillFiles(nm) : null;
+                const vias = [...new Set(idx.map(i => USAGE[i].via).filter(Boolean))];
+                const how = vias.map(v => usageViaIc({kind: k, via: v})).join(' ');
+                return `<details class="usgname usg-${k}" open><summary><span class="usgkic">${USAGE_IC[k]}</span><span class="usgnm">${esc(nm)}</span>${k === 'skill' && idx.length ? `<button type="button" class="fbtn usggocall" onclick="usageGoCall('${esc(nm).replace(/'/g, '&#39;')}', event)" title="${esc(tr('usage.gocall.tip'))}">↗</button>` : ''}<span class="usgx">×${idx.length}</span>${errs ? `<span class="segerr" title="${esc(tr('usage.err.tip'))}">✕${errs}</span>` : ''}${how && k !== 'skill' ? `<span class="usghow">${how}</span>` : ''}${files ? files.sum : ''}</summary>
+${k === 'skill' ? usageSessTree(nm) : usageSessTree(null, idx)}${files ? files.html : ''}</details>`;
             }).join('');
-            return `<div class="usggrp"><div class="usgghead">${USAGE_IC[k]} ${USAGE_KIND[k]()} <span class="usgcnt">${total}</span></div>${items || `<div class="usgnone">—</div>`}</div>`;
+            return `<div class="usgbranch usgb-${k}"><div class="usgbhead">${USAGE_IC[k]} ${USAGE_BRANCH[k]()} <span class="usgcnt">${names.length}</span></div><div class="usgbkids">${items || `<div class="usgnone">${k === 'skill' ? tr('usage.noskills') : '—'}</div>`}</div></div>`;
+        }).join('')}</div>`;
+    }
+
+    // usageSessTree: what each session did, nested like the session tree:
+    // the open session on top, its subagents under it (and their parents in
+    // between, even without entries of their own), siblings in time order;
+    // one line per session, its entries as small chips (time, how, file).
+    // For a skill (nm): its loads and the reads of its files; else idx.
+    function usageSessTree(nm, idx) {
+        if (!idx) {
+            idx = [];
+            USAGE.forEach((u, i) => { if ((u.kind === 'skill' || u.kind === 'skillfile') && u.name === nm) idx.push(i); });
+        }
+        if (!idx.length) return '';
+        const by = new Map();
+        for (const i of idx) {
+            const id = USAGE[i].session;
+            if (!by.has(id)) by.set(id, []);
+            by.get(id).push(i);
+        }
+        const memo = new Map();
+        const has = n => {
+            if (!memo.has(n.id)) memo.set(n.id, by.has(n.id) || (n.children || []).some(has));
+            return memo.get(n.id);
+        };
+        const seen = new Set();
+        const node = (n, top) => {
+            seen.add(n.id);
+            const mine = by.get(n.id) || [];
+            const label = top ? `<span class="usgsn top">${tr('usage.this')}</span>`
+                : `<span class="usgsn" title="${esc((n.title || '') + '\n' + n.id)}">${USAGE_IC.agent} <b>${esc(n.agent || '')}</b>${n.title ? ` <span class="usgst">${esc(n.title)}</span>` : ''}</span>`;
+            const kids = (n.children || []).filter(has).sort((a, b) => (a.created || 0) - (b.created || 0)).map(c => node(c, false)).join('');
+            return `<div class="usgnode"><div class="usgline">${label}${usageChips(mine)}</div>${kids ? `<div class="usgkids">${kids}</div>` : ''}</div>`;
+        };
+        const root = find(TREE, sel);
+        let html = '';
+        if (root && has(root)) {
+            seen.add(root.id);
+            html = (root.children || []).filter(has).sort((a, b) => (a.created || 0) - (b.created || 0)).map(c => node(c, false)).join('');
+        }
+        // entries of sessions not in the shown tree: flat, after it
+        for (const [id, l] of by) if (!seen.has(id)) html += `<div class="usgnode"><div class="usgline"><span class="usgsn">${esc(USAGE[l[0]].agent || id)}</span>${usageChips(l)}</div></div>`;
+        return html ? `<div class="usgsess">${html}</div>` : '';
+    }
+
+    // usageChips: a session's entries as small chips: how (and the file for
+    // a skill file), the same ones counted (×n); the times and commands in
+    // the tooltip, a click opens the first one
+    function usageChips(l) {
+        const groups = new Map();
+        for (const i of l) {
+            const u = USAGE[i], key = u.kind + '|' + (u.via || '') + '|' + (u.file || '');
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(i);
+        }
+        return [...groups.values()].map(g => {
+            const u = USAGE[g[0]], go = usageTarget(u) || u.mid;
+            const tip = g.map(i => [when(USAGE[i].time), USAGE[i].kind === 'skillfile' ? usageDetail(USAGE[i]) : '', USAGE[i].detail || ''].filter(Boolean).join('\n')).join('\n\n');
+            const err = g.some(i => USAGE[i].err);
+            return `<span class="usgchip${go ? ' usggo' : ''}${err ? ' err' : ''}" title="${esc(tip)}"${go ? ` onclick="usageGo(${g[0]}, event)"` : ''}>${usageViaIc(u)}${u.kind === 'skillfile' ? ` ${esc(u.file)}` : ''}${g.length > 1 ? `<span class="usgcnt">×${g.length}</span>` : ''}</span>`;
         }).join('');
     }
 
@@ -199,7 +281,7 @@ ${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join(''
         const rows = all.map(f => {
             const idx = byFile.get(f) || [];
             const rd = idx.filter(i => USAGE[i].via === 'read' || USAGE[i].via === 'shell'), sr = idx.filter(i => USAGE[i].via === 'search');
-            const who = [...new Set(idx.map(i => USAGE[i].agent || USAGE[i].session))].join(', ');
+            const who = [...new Set(idx.filter(i => USAGE[i].depth > 0).map(i => USAGE[i].agent || USAGE[i].session))].join(', ');
             const lines = [...new Set(rd.map(i => USAGE[i].lines).filter(Boolean))].join(', ');
             const gone = sk && sk.files && sk.files.length && !sk.files.includes(f);
             const cls = idx.length ? '' : ' class="usgunread"';
@@ -208,7 +290,7 @@ ${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join(''
         }).join('');
         const tip = sk ? `${tr('usage.files.dir')}: ${sk.dir}` : '';
         return {
-            sum: ` <span class="usgcnt" title="${esc(tip)}">· ${tr('usage.files.read', {n: nRead, total: all.length})}</span>`,
+            sum: `<span class="usgfchip${nRead ? '' : ' none'}" title="${esc(tr('usage.files.read', {n: nRead, total: all.length}) + (tip ? '\n' + tip : ''))}">📄 ${nRead}/${all.length}</span>`,
             html: `<div class="usgfiles" title="${esc(tip)}">${tr('usage.files.head')}</div><table class="usgtab">${rows}</table>`
         };
     }
@@ -216,13 +298,18 @@ ${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join(''
     // usageTable: every entry in time order
     function usageTable() {
         const th = l => `<th>${tr(l)}</th>`;
-        return `<table class="usgtab full"><thead><tr>${th('usage.th.time')}${th('usage.th.kind')}${th('usage.th.name')}${th('usage.th.via')}${th('usage.th.who')}${th('usage.th.detail')}</tr></thead><tbody>${USAGE.map((u, i) => usageRow(i, true)).join('')}</tbody></table>`;
+        return `<table class="usgtab full"><thead><tr>${th('usage.th.time')}${th('usage.th.kind')}${th('usage.th.name')}${th('usage.th.via')}${th('usage.th.who')}</tr></thead><tbody>${USAGE.map((u, i) => usageRow(i, true)).join('')}</tbody></table>`;
     }
 
+    // usageRow: time, how, and the subagent when it was one; the command
+    // (or the file and lines) in the row's tooltip, a click opens it
     function usageRow(i, full) {
-        const u = USAGE[i], go = usageTarget(u) || u.mid, det = usageDetail(u), tip = u.kind === 'skillfile' ? u.detail || '' : det;
-        const line = det.split('\n')[0];
-        return `<tr${go ? ` class="usggo" onclick="usageGo(${i}, event)"` : ''}><td class="num">${when(u.time)}</td>${full ? `<td>${USAGE_IC[u.kind] || ''} ${(USAGE_KIND1[u.kind] ? USAGE_KIND1[u.kind]() : u.kind)}</td><td><b>${esc(u.name || '?')}</b>${u.err ? '<span class="segerr">✕</span>' : ''}</td>` : ''}<td>${esc(usageVia(u))}</td><td class="usgwho" title="${usageWhoTip(u)}">${usageWho(u)}</td><td class="usgdet" title="${esc(tip)}">${esc(line.length > 120 ? line.slice(0, 120) + '…' : line)}</td></tr>`;
+        const u = USAGE[i], go = usageTarget(u) || u.mid;
+        const tip = [when(u.time), u.kind === 'skillfile' ? usageDetail(u) : '', u.detail || ''].filter(Boolean).join('\n');
+        const name = full ? `<td>${USAGE_IC[u.kind] || ''} ${USAGE_KIND1[u.kind] ? USAGE_KIND1[u.kind]() : u.kind}</td><td><b>${esc(u.name || '?')}</b>${u.kind === 'skillfile' ? ` <span class="usgcnt">${esc(u.file)}</span>` : ''}${u.err ? '<span class="segerr">✕</span>' : ''}</td>`
+            : u.kind === 'skillfile' ? `<td>${esc(u.file)}</td>` : (u.err ? '<td><span class="segerr">✕</span></td>' : '');
+        const who = full ? `<td class="usgwho" title="${usageWhoTip(u)}">${usageWho(u)}</td>` : '';
+        return `<tr title="${esc(tip)}"${go ? ` class="usggo" onclick="usageGo(${i}, event)"` : ''}><td class="num usgtm">${usageTime(u.time)}</td>${name}<td>${usageViaIc(u)}</td>${who}</tr>`;
     }
 
     // usageTarget: the session a click opens: the launched subagent, or the
@@ -242,6 +329,8 @@ ${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join(''
         }
         const t = usageTarget(u);
         if (t) {
+            // an entry of a subagent opens its AI call there, once its calls are in
+            if (!u.sub && u.mid) PENDING_POP = {sid: t, kind: 'call', val: u.mid};
             modalClose();
             selectSession(t, {reveal: true, scroll: true, push: true});
             return;
@@ -250,4 +339,56 @@ ${idx.length ? `<table class="usgtab">${idx.map(i => usageRow(i, false)).join(''
             document.querySelector('#modal').classList.remove('ctxmode', 'anchored');
             callPick(u.mid);
         }
+    }
+
+    // usageAuto reads the usage again when the selected session or one of
+    // its subagents has new activity (its newest "updated" moved), at most
+    // every 5 s; refreshDetail calls it on each refresh of the page
+    let USAGE_SEEN = 0, USAGE_AT = 0;
+    function usageAuto() {
+        if (!USAGE_OPEN || !sel || USAGE_SID !== sel) return;
+        let up = 0;
+        const walk = n => { if (!n) return; up = Math.max(up, n.updated || 0); (n.children || []).forEach(walk); };
+        walk(find(TREE, sel));
+        if (up === USAGE_SEEN) return;
+        if (!USAGE_SEEN) { USAGE_SEEN = up; return; }
+        if (Date.now() - USAGE_AT < 5000) return;
+        USAGE_SEEN = up;
+        USAGE_AT = Date.now();
+        usageLoad(true);
+    }
+
+    // usageGoCall: the ↗ of a skill: the session where the skill was first
+    // asked for (the open one or a subagent) and the AI call that asked:
+    // a skill tool call or SKILL.md read names it; a slash command is the
+    // human's message, so the first call after it.
+    function usageGoCall(nm, ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        const loads = USAGE.filter(u => u.kind === 'skill' && u.name === nm);
+        const u = loads[0] || USAGE.find(x => x.kind === 'skillfile' && x.name === nm);
+        if (!u) return;
+        let mid = u.mid;
+        if (!mid && u.session === sel) {
+            const c = CALLS.find(c => (c.time || 0) >= u.time);
+            mid = c && c.mid;
+        }
+        if (!mid) return;
+        USAGE_MARK = {sid: u.session, mid};
+        if (u.session === sel) return usageMarkShow();
+        PENDING_POP = {sid: u.session, kind: 'mark', val: mid};
+        selectSession(u.session, {reveal: true, scroll: true, push: true});
+    }
+
+    // USAGE_MARK: the AI call a skill's go button picked; its row in the calls
+    // table stays selected (not opened) until another go
+    let USAGE_MARK = null;
+
+    function usageMarked(mid) {
+        return !!USAGE_MARK && USAGE_MARK.sid === sel && USAGE_MARK.mid === mid;
+    }
+
+    function usageMarkShow() {
+        if (!USAGE_MARK || USAGE_MARK.sid !== sel) return;
+        refreshCalls();
+        chartGo('c:' + USAGE_MARK.mid);
     }

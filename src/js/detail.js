@@ -23,6 +23,7 @@
         const s = find(TREE, id);
         if (!s) return;
         await fillDetail(id);
+        usageAuto();
     }
 
     // loadTurns fetches the exchanges of session id into TURNS and resolves
@@ -190,12 +191,13 @@
         const p = PENDING_POP;
         if (!p || p.sid !== sel) return;
         let i = -1;
-        if (p.kind === 'call' || p.kind === 'context') i = CALLS.findIndex(c => c.mid === p.val);
+        if (p.kind === 'call' || p.kind === 'context' || p.kind === 'mark') i = CALLS.findIndex(c => c.mid === p.val);
         else if (p.kind === 'turn') i = TURNS_SID === sel ? TURNS.findIndex(t => String(t.k) === p.val) : -1;
         else if (p.kind === 'span') i = SEGS.findIndex(x => String(x.start) === p.val);
         if (i < 0) return; // not loaded yet: the next fill tries again
         PENDING_POP = null;
-        if (p.kind === 'call') showCall(i);
+        if (p.kind === 'mark') usageMarkShow();
+        else if (p.kind === 'call') showCall(i);
         else if (p.kind === 'context') ctxCall(i);
         else if (p.kind === 'turn') showTurn(i);
         else segDlgShow(SEGS[i], i);
