@@ -84,6 +84,24 @@ the session it describes.
   last call's context: at the end of the exchange), `you` / `ai` — one line (≤300 chars, empty when none) of
   the first call's trigger `parts` / the last call's `reply` from
   `/api/trigger`; full texts: `/api/trigger/<first_mid|last_mid>`.
+- `GET /api/usage/<session id>` — `{items, skills}`: skills, subagents and
+  hooks of the session and all its descendants, in time order, taken only
+  from the records (no guessing). Per item: `kind`
+  (`skill`|`agent`|`hook`|`skillfile`), `name` (skill name, subagent type,
+  hook name; for `skillfile` the skill), `time`, `via` (skill: `tool` — the
+  agent called the skill tool, `slash` — typed as a slash command, `read` —
+  the agent read its SKILL.md; hook: its event), `detail` (slash command
+  args, the read command, hook command/output), `mid` (the issuing call),
+  `sub` (launched subagent), `err`, `session`/`agent` (the session the item
+  was recorded in and its agent type or title), `depth` (0 = the session
+  asked for). A `skillfile` is a file read (`via` `read`) or searched
+  (`via` `search`, Grep/Glob) by its absolute path inside the directory of a
+  skill loaded anywhere in the tree (Claude Code records that directory);
+  `file` is its path relative to the skill directory, `lines` the range of a
+  partial read. Relative paths (after `cd`) are not counted. `skills`: the
+  loaded skills `{name, dir, files}`, `files` the files in the directory now
+  (empty when it cannot be read here). Hooks: Claude Code only, and only runs
+  it recorded.
 - `GET /api/prompt/<session id>` — `{texts}`: the session's first prompt(s).
 - `GET /api/trigger/<message id>` — what preceded an AI call: `case`
   (`user` — a human message or answer; `assistant` — the AI's own previous

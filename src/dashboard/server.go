@@ -89,6 +89,10 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeBody(w, "text/markdown; charset=utf-8", "no-store", []byte(loadHelp(s.dev)))
 		return
 	}
+	if strings.HasPrefix(path, "/api/usage/") {
+		s.getUsage(w, strings.TrimPrefix(path, "/api/usage/"))
+		return
+	}
 	if strings.HasPrefix(path, "/api/session/") {
 		s.getSession(w, r, strings.TrimPrefix(path, "/api/session/"))
 		return

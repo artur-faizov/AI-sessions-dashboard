@@ -2,6 +2,8 @@
 # Enables, checks, or disables the GitHub Copilot OpenTelemetry file export that
 # the dashboard's copilot provider reads for full token usage.
 #
+# DEPRECATED: the Copilot integration is no longer developed; kept as is.
+#
 #   scripts/copilot-otel.sh enable|status|disable
 #
 # Copilot (CLI and the IDE language server) writes the export only when

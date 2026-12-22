@@ -108,6 +108,7 @@ dev:
 clean:
 	rm -rf dist build idea-plugin/build
 # Copilot OpenTelemetry export (full token usage for --provider copilot).
+# DEPRECATED: the Copilot integration is no longer developed; kept as is.
 # Override the file with: make copilot-otel-enable COPILOT_OTEL_PATH=/abs/path.jsonl
 copilot-otel-enable:
 	@COPILOT_OTEL_PATH="$(COPILOT_OTEL_PATH)" bash scripts/copilot-otel.sh enable

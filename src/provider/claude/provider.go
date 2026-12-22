@@ -89,7 +89,11 @@ func (c *Provider) SessionCalls(sid string) ([]provider.CallRec, error) {
 func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	idx := c.scanIndex()
+	return c.segmentsIn(c.scanIndex(), c.liveStatuses(), sid)
+}
+
+// segmentsIn is SessionSegments over a scan already made (c.mu held).
+func (c *Provider) segmentsIn(idx *claudeIndex, live map[string]claudeLive, sid string) ([]provider.Seg, error) {
 	s := idx.lookup(sid)
 	if s == nil {
 		return nil, fmt.Errorf("session not found: %s", sid)
@@ -100,7 +104,7 @@ func (c *Provider) SessionSegments(sid string) ([]provider.Seg, error) {
 		root = a.parent
 	}
 	var nowMS int64
-	if _, ok := c.liveStatuses()[root]; ok {
+	if _, ok := live[root]; ok {
 		nowMS = time.Now().UnixMilli()
 	}
 	segs := s.file.segments(nowMS)

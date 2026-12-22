@@ -404,7 +404,10 @@ Codex's rollout JSONL is an internal format and may change between Codex version
 The provider does not read credentials, write Codex files, require telemetry setup,
 or depend on Codex's internal database schema.
 
-### Copilot CLI provider
+### Copilot CLI provider (deprecated)
+
+Deprecated: development of this provider has stopped. It keeps working as it
+is, gets no new features, and may be removed in a future release.
 
 The Copilot CLI provider reads GitHub Copilot
 CLI data from `COPILOT_HOME` (default `~/.copilot`; can be changed in Settings → data

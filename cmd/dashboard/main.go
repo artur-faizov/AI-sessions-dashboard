@@ -25,6 +25,7 @@ func main() {
 	providers := []provider.Provider{
 		opencode.New(opencode.ParseDBFlag(args)),
 		claude.New(),
+		// deprecated: the Copilot integration is no longer developed, kept as is
 		copilot.New(),
 		codex.New(),
 		folder.New(),

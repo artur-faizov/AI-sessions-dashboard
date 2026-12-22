@@ -299,3 +299,85 @@
         .calls-legend .human-ic {
             margin-right: 0
         }
+
+        /* skills · agents · hooks (usage.js) */
+        .usgmodes {
+            display: inline-flex;
+            gap: 4px;
+            margin: 0 10px
+        }
+
+        .usgmode.on {
+            border-color: var(--acc, #5aa9ff);
+            color: var(--fg)
+        }
+
+        .usggrp {
+            margin: 10px 0 14px
+        }
+
+        .usgghead {
+            font-weight: 600;
+            margin-bottom: 4px
+        }
+
+        .usgcnt {
+            color: var(--dim);
+            font-weight: normal
+        }
+
+        .usgname {
+            margin: 2px 0 2px 14px
+        }
+
+        .usgname summary {
+            cursor: pointer
+        }
+
+        .usgtab {
+            border-collapse: collapse;
+            font-size: 12px;
+            margin: 2px 0 6px 14px
+        }
+
+        .usgtab.full {
+            margin-left: 0;
+            width: 100%
+        }
+
+        .usgtab th {
+            text-align: left;
+            color: var(--dim);
+            font-weight: normal;
+            padding: 2px 8px 4px 0
+        }
+
+        .usgtab td {
+            padding: 2px 10px 2px 0;
+            white-space: nowrap;
+            vertical-align: top
+        }
+
+        .usgtab td.usgdet {
+            white-space: normal;
+            color: var(--dim);
+            max-width: 420px;
+            overflow-wrap: anywhere
+        }
+
+        .usgtab tr.usggo {
+            cursor: pointer
+        }
+
+        .usgtab tr.usggo:hover td {
+            background: var(--hover, rgba(127, 127, 127, .12))
+        }
+
+        .usgfiles {
+            margin: 6px 0 2px 14px;
+            color: var(--dim)
+        }
+
+        .usgtab tr.usgunread td {
+            opacity: .45
+        }

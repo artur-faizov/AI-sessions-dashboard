@@ -1,5 +1,9 @@
 // Package copilot serves the dashboard from GitHub Copilot CLI session data
 // (~/.copilot/session-state, session-store.db, and the OpenTelemetry file export).
+//
+// Deprecated: development of the Copilot integration has stopped. It is kept
+// as it is; new features (skill/agent/hook usage, skill portions, …) are not
+// added for it, and it may be removed in a future release.
 package copilot
 
 import (
@@ -13,6 +17,8 @@ import (
 )
 
 // Provider reads Copilot CLI sessions from the data root.
+//
+// Deprecated: the Copilot integration is no longer developed, see the package doc.
 type Provider struct {
 	root  *provider.Root
 	mu    sync.Mutex
