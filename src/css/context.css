@@ -715,6 +715,9 @@
             line-height: 1.4
         }
 
+        .usggocall.err {
+            border-color: #f7768e
+        }
 
         .usgvia {
             color: var(--dim)

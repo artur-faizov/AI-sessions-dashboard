@@ -20,7 +20,11 @@
     <a href="https://github.com/artur-faizov/AI-sessions-dashboard/blob/master/LICENSE.md">MIT License with the Commons Clause</a>:
     selling the software or its modifications is not allowed.
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
-  <change-notes><![CDATA[<p><b>3.6.2</b></p>
+  <change-notes><![CDATA[<p><b>3.6.3</b></p>
+    <ul>
+      <li>Called skills: every load of a skill has its own button to its AI call, the loads of the session itself are listed too; "only this session" hides the subagents</li>
+    </ul>
+    <p><b>3.6.2</b></p>
     <ul>
       <li>Skills, subagents and hooks of a session and its subagents, in a pane under the AI calls: which skills were loaded and how, which files inside a skill were read</li>
       <li>Windows app: the page address on top, to copy</li>
