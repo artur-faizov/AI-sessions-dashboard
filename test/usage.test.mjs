@@ -39,3 +39,18 @@ test('a go button picks the call of its own entry', async () => {
     vm.runInContext('usageGoCall(2)', ctx);
     assert.equal(vm.runInContext('USAGE_MARK.sid + USAGE_MARK.mid', ctx), 'c1m2');
 });
+
+test('every agent launch has its own line and go button, nested by launcher', async () => {
+    const ctx = await page();
+    const launch = (session, mid, sub, time) => ({kind: 'agent', name: 'gp', time, mid, sub, session, agent: 'gp', depth: session === 's1' ? 0 : 1});
+    ctx.items = [launch('s1', 'm0', 'c1', 1000), launch('c1', 'm1', 'c2', 2000), launch('s1', 'm2', 'c3', 3000)];
+    vm.runInContext('USAGE = items', ctx);
+    const h = vm.runInContext('usageTree()', ctx);
+    assert.deepEqual(gos(h), [0, 1, 2]);
+    assert.equal(h.match(/usgkids/g).length, 1);
+    assert.match(h, />sub</); // the launched subagent's title
+    vm.runInContext('usageGoCall(2)', ctx);
+    assert.equal(vm.runInContext('USAGE_MARK.sid + USAGE_MARK.mid', ctx), 's1m2');
+    vm.runInContext('usageOnlySet(true)', ctx);
+    assert.deepEqual(gos(vm.runInContext('usageTree()', ctx)), [0, 2]);
+});

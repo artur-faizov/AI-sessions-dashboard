@@ -209,10 +209,27 @@
                 const vias = [...new Set(idx.map(i => USAGE[i].via).filter(Boolean))];
                 const how = vias.map(v => usageViaIc({kind: k, via: v})).join(' ');
                 return `<details class="usgname usg-${k}" open><summary><span class="usgkic">${USAGE_IC[k]}</span><span class="usgnm">${esc(nm)}</span><span class="usgx">×${idx.length}</span>${errs ? `<span class="segerr" title="${esc(tr('usage.err.tip'))}">✕${errs}</span>` : ''}${how && k !== 'skill' ? `<span class="usghow">${how}</span>` : ''}${files ? files.sum : ''}</summary>
-${k === 'skill' ? usageSessTree(nm) : usageSessTree(null, idx)}${files ? files.html : ''}</details>`;
+${k === 'skill' ? usageSessTree(nm) : k === 'agent' ? usageAgentTree(idx) : usageSessTree(null, idx)}${files ? files.html : ''}</details>`;
             }).join('');
             return `<div class="usgbranch usgb-${k}"><div class="usgbhead">${USAGE_IC[k]} ${USAGE_BRANCH[k]()} <span class="usgcnt">${names.length}</span></div><div class="usgbkids">${items || `<div class="usgnone">${k === 'skill' && !USAGE_ONLY ? tr('usage.noskills') : '—'}</div>`}</div></div>`;
         }).join('')}</div>`;
+    }
+
+    // usageAgentTree: the launches idx, one line each in time order: the
+    // launched subagent (a click opens it), when, and the go button to the AI
+    // call that launched it. A launch made by a subagent of the same list is
+    // nested under it; made by another subagent, it names that one.
+    function usageAgentTree(idx) {
+        const subs = new Set(idx.map(i => USAGE[i].sub).filter(Boolean));
+        const nested = u => u.session !== u.sub && subs.has(u.session);
+        const node = i => {
+            const u = USAGE[i], n = u.sub && find(TREE, u.sub);
+            const title = (n && n.title) || u.detail || u.name || '?';
+            const kids = u.sub ? idx.filter(x => nested(USAGE[x]) && USAGE[x].session === u.sub).map(node).join('') : '';
+            const by = u.session !== sel && !nested(u) ? `<span class="usgcnt" title="${usageWhoTip(u)}">${usageWho(u)}</span>` : '';
+            return `<div class="usgnode"><div class="usgline"><span class="usgsn${u.sub ? ' usggo' : ''}" title="${esc(title + (u.sub ? '\n' + u.sub : ''))}"${u.sub ? ` onclick="usageGo(${i}, event)"` : ''}><span class="usgst">${esc(title)}</span></span>${by}<button type="button" class="fbtn usggocall${u.err ? ' err' : ''}" onclick="usageGoCall(${i}, event)" title="${esc(tr('usage.golaunch.tip') + '\n' + when(u.time))}"><span class="usgcnt">${usageTime(u.time)}</span> ↗</button></div>${kids ? `<div class="usgkids">${kids}</div>` : ''}</div>`;
+        };
+        return `<div class="usgsess">${idx.filter(i => !nested(USAGE[i])).map(node).join('')}</div>`;
     }
 
     // usageSessTree: what each session did, nested like the session tree:
@@ -384,7 +401,7 @@ ${k === 'skill' ? usageSessTree(nm) : usageSessTree(null, idx)}${files ? files.h
         usageLoad(true);
     }
 
-    // usageGoCall: the ↗ of one skill entry: its session (the open one or a
+    // usageGoCall: the ↗ of one entry (skill or agent launch): its session (the open one or a
     // subagent) and the AI call that asked: a skill tool call or a file read
     // names it; a slash command is the human's message, so the first call
     // after it.

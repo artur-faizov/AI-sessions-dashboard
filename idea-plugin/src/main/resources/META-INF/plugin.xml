@@ -22,7 +22,7 @@
     Source: <a href="https://github.com/artur-faizov/AI-sessions-dashboard">github.com/artur-faizov/AI-sessions-dashboard</a>.</p>]]></description>
   <change-notes><![CDATA[<p><b>3.6.3</b></p>
     <ul>
-      <li>Called skills: every load of a skill has its own button to its AI call, the loads of the session itself are listed too; "only this session" hides the subagents</li>
+      <li>Called skills: every load of a skill and every agent launch has its own button to its AI call, the loads of the session itself are listed too; "only this session" hides the subagents</li>
     </ul>
     <p><b>3.6.2</b></p>
     <ul>

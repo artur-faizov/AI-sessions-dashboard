@@ -599,6 +599,14 @@
             text-overflow: ellipsis
         }
 
+        .usgsn.usggo {
+            cursor: pointer
+        }
+
+        .usgsn.usggo:hover .usgst {
+            color: var(--fg)
+        }
+
         .usgsn.top {
             background: none;
             color: var(--dim);
